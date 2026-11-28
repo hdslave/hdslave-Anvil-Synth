@@ -15,6 +15,8 @@ const std::vector<std::string> order02 { "VCO Decay", "1-2 FM Amt", "VCO EG > FM
 std::vector<Scenario> scenarios()
 {
     std::vector<Scenario> list;
+    // A scenario on a preset that 0.9.0 took out (Default, Kick, Ratchet Snare, Random Zap, Ping-Pong Toms; below, Gut
+    // Wobble, Churn Bass, Rust Scream, FM Pluck Bass, FM Kick, FM Clang) plays it from tests/retired_presets.h (render()).
     for (const char* key : { "default", "kick", "fm-perc", "sync-bass", "noise-hat", "acid-steps", "ratchet-snare", "random-zap", "ping-pong-toms", "pad-kit" })
     {
         Scenario s;
@@ -165,7 +167,7 @@ std::vector<Scenario> scenarios()
     for (int i = 0; i < 20; ++i)
         keys.events.push_back ({ (uint64_t) (1000 + i * 9000), Event::noteOn, "", (double) (36 + (i * 5) % 37) });
     list.push_back (keys);
-    // 0.8.0: the FM set, listed after the presets above.
+    // 0.8.0: the FM set, listed after the presets above (Growl Morph and Tidal Morph as 0.9.0 redesigned them).
     for (const char* key : { "growl-morph", "sync-snarl", "gut-wobble", "stutter-growl", "churn-bass", "rust-scream", "ratio-steps",
                              "fm-pluck-bass", "tidal-morph", "glass-bells", "fm-kick", "fm-clang", "fm-toms", "metal-hats", "fm-pad-kit" })
     {
@@ -174,6 +176,15 @@ std::vector<Scenario> scenarios()
         s.preset = key;
         list.push_back (s);
     }
+    // 0.9.0: HYPNOTIK, the first preset, and a new Anvil as a host opens it (on HYPNOTIK).
+    Scenario hypnotik;
+    hypnotik.name = "preset-hypnotik";
+    hypnotik.preset = "hypnotik";
+    list.push_back (hypnotik);
+    Scenario opened;
+    opened.name = "opened";
+    opened.opened = true;
+    list.push_back (opened);
     return list;
 }
 } // namespace

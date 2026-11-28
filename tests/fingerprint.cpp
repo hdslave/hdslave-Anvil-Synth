@@ -20,6 +20,8 @@
 #include <string>
 #include <vector>
 
+#include "retired_presets.h"
+
 namespace
 {
 const clap_plugin_factory* factory = nullptr;
@@ -37,7 +39,8 @@ struct Event
 struct Scenario
 {
     std::string name;
-    std::string preset;                                  // a factory preset loaded first ("" none)
+    std::string preset;                                  // a factory preset loaded first ("": the parameters' defaults, the Default preset of before 0.9.0)
+    bool opened = false;                                 // none: as a host opens a new Anvil (HYPNOTIK, 0.9.0)
     std::vector<std::pair<std::string, double>> values;  // then these
     std::vector<Event> events;
     double rate = 48000.0, seconds = 8.0, bpm = 120.0;
@@ -67,11 +70,41 @@ uint64_t render (const Scenario& s)
         params->get_info (plugin, i, &info);
         ids[info.name] = info.id;
     }
-    if (! s.preset.empty())
+    // Every scenario but an `opened` one starts from a preset: its own, or Default, the parameters' defaults, which a
+    // new Anvil opened on before 0.9.0 (so every older scenario hears what it heard then). Default and the other ten
+    // presets 0.9.0 took out (tests/retired_presets.h) are loaded as a state of the values they set, which sets exactly
+    // what the preset did: their scenarios keep their names and their hashes.
+    const std::string preset = s.opened ? std::string() : s.preset.empty() ? std::string ("default") : s.preset;
+    if (const RetiredPreset* retired = preset.empty() ? nullptr : findRetired (preset))
+    {
+        std::vector<uint8_t> bytes { 'A', 'N', 'V', 'L', 1, 0, 0, 0 };
+        const uint32_t count = (uint32_t) retired->values.size();
+        bytes.insert (bytes.end(), (const uint8_t*) &count, (const uint8_t*) &count + 4);
+        for (const auto& [name, v] : retired->values)
+        {
+            if (! ids.count (name))
+                std::printf ("no parameter %s\n", name.c_str());
+            const uint32_t id = ids.count (name) ? ids[name] : CLAP_INVALID_ID;
+            bytes.insert (bytes.end(), (const uint8_t*) &id, (const uint8_t*) &id + 4);
+            bytes.insert (bytes.end(), (const uint8_t*) &v, (const uint8_t*) &v + 4);
+        }
+        struct Reader { const std::vector<uint8_t>* v; size_t at; } reader { &bytes, 0 };
+        clap_istream is { &reader, [] (const clap_istream* st, void* to, uint64_t n) -> int64_t {
+            auto* r = static_cast<Reader*> (st->ctx);
+            const size_t k = std::min<size_t> ((size_t) n, r->v->size() - r->at);
+            std::memcpy (to, r->v->data() + r->at, k);
+            r->at += k;
+            return (int64_t) k;
+        } };
+        const auto* state = static_cast<const clap_plugin_state*> (plugin->get_extension (plugin, CLAP_EXT_STATE));
+        if (state == nullptr || ! state->load (plugin, &is))
+            std::printf ("no state for %s\n", preset.c_str());
+    }
+    else if (! preset.empty())
     {
         const auto* presets = static_cast<const clap_plugin_preset_load*> (plugin->get_extension (plugin, CLAP_EXT_PRESET_LOAD));
-        if (presets == nullptr || ! presets->from_location (plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, s.preset.c_str()))
-            std::printf ("no preset %s\n", s.preset.c_str());
+        if (presets == nullptr || ! presets->from_location (plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, preset.c_str()))
+            std::printf ("no preset %s\n", preset.c_str());
     }
     plugin->activate (plugin, s.rate, 1, 4096);
     plugin->start_processing (plugin);

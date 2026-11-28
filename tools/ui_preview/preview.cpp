@@ -65,11 +65,11 @@ struct Rig
 
 struct State { const char* name; const char* patch; int group, row; };
 constexpr State states[] = {
-    { "playing", "fm-perc", 0, 0 }, { "six-steps", "ping-pong-toms", 0, 0 },
+    { "playing", "fm-perc", 0, 0 }, { "six-steps", "fm-toms", 0, 0 },
     { "vco", "fm-perc", 1, 1 }, { "mix", "noise-hat", 2, 1 }, { "vcf", "noise-hat", 3, 0 },
-    { "vca", "sync-bass", 4, 1 }, { "patch", "random-zap", 5, 0 }, { "seq", "ping-pong-toms", 6, 2 },
+    { "vca", "sync-bass", 4, 1 }, { "patch", "growl-morph", 5, 0 }, { "seq", "fm-toms", 6, 2 },
     { "shift", "fm-perc", 0, 0 }, { "pickup", "acid-steps", 0, 0 }, { "stopped", "pad-kit", 0, 0 },
-    { "buttons", "ratchet-snare", 6, 9 }
+    { "buttons", "stutter-growl", 6, 9 }
 };
 
 void configure (Rig& r, const State& s)

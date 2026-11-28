@@ -26,11 +26,11 @@ $(OUT)/Anvil.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) $(SOURCES) $(LDFLAGS) -o $@
 
-$(OUT)/host: tests/host.cpp tests/wav.h tests/png.h src/melodee_screen.h Makefile
+$(OUT)/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h Makefile
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include tests/host.cpp -ldl -o $@
 
-$(OUT)/fingerprint: tests/fingerprint.cpp tests/fingerprint_scenarios.h Makefile
+$(OUT)/fingerprint: tests/fingerprint.cpp tests/fingerprint_scenarios.h tests/retired_presets.h Makefile
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include tests/fingerprint.cpp -ldl -o $@
 
@@ -84,7 +84,7 @@ $(OUT)/Anvil-sp16.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 # The host tests on the device object, under qemu-arm as a Cortex-A9 with the toolchain's glibc 2.13 sysroot, also in
 # sp16-toolchain:gcc11-egl. The test program links libstdc++ statically: the sysroot's is older than GCC 11's.
 # Pictures go to build/sp16/.
-$(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h src/melodee_screen.h src/sixteen_screen.h Makefile
+$(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h src/sixteen_screen.h Makefile
 	@mkdir -p $(OUT)/sp16
 	$(SP16_CXX) -std=c++17 -O2 $(WARN) -Wno-psabi -Ithird_party/clap/include tests/host.cpp -static-libstdc++ -static-libgcc -ldl -o $@
 

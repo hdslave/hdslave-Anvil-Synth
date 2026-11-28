@@ -21,6 +21,20 @@ int main (int argc, char** argv)
     const auto* factory = static_cast<const clap_plugin_factory*> (clap_entry.get_factory (CLAP_PLUGIN_FACTORY_ID));
     const clap_plugin* plugin = factory->create_plugin (factory, &host, "com.hdslave.anvil");
     plugin->init (plugin);
+    // The patches below are set over the parameters' defaults (what the Default preset loaded until 0.9.0 took it
+    // out), as a new Anvil opened on them before 0.9.0: a state that lists no value.
+    static const uint8_t noValues[12] = { 'A', 'N', 'V', 'L', 1, 0, 0, 0, 0, 0, 0, 0 };
+    size_t at = 0;
+    clap_istream is { &at, [] (const clap_istream* s, void* to, uint64_t n) -> int64_t {
+        auto* from = static_cast<size_t*> (s->ctx);
+        const size_t k = std::min<size_t> ((size_t) n, sizeof (noValues) - *from);
+        std::memcpy (to, noValues + *from, k);
+        *from += k;
+        return (int64_t) k;
+    } };
+    const auto* state = static_cast<const clap_plugin_state*> (plugin->get_extension (plugin, CLAP_EXT_STATE));
+    if (state == nullptr || ! state->load (plugin, &is))
+        return 1;
     plugin->activate (plugin, rate, 1, block);
     plugin->start_processing (plugin);
 

@@ -17,7 +17,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). The SP-16 build is [below](#freesp16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.8.0). It follows the front panel and normalled signal flow of the Moog DFAM and the Behringer Edge — dual VCOs with linear FM, hard sync, white/pink noise, overdriving mixer, and a 4-pole LP/HP ladder filter — without the patch bay, plus one new modulation control: **VCO EG > FM 1-2 Amt**.
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.9.0). It follows the front panel and normalled signal flow of the Moog DFAM and the Behringer Edge — dual VCOs with linear FM, hard sync, white/pink noise, overdriving mixer, and a 4-pole LP/HP ladder filter — without the patch bay, plus one new modulation control: **VCO EG > FM 1-2 Amt**.
 
 The custom screen uses `melodee.screen/1` on Melodee 0.7 and hdslaveOS based on it. Open Edit on the plug-in track or select PANEL on Stage.
 
@@ -44,8 +44,9 @@ the louder step reaches its full peak.
 On the MPC it draws its own page on the screen (see [The screen](#the-screen)). While Run is on, the pads play the
 steps; with Run off they play notes (see [The pads](#the-pads-midi-notes)).
 
-Not yet run on the MPC itself: tested in hdslaveOS's own CLAP host code (`clap_check`) and this repository's tests.
-The drum map and the pad banks (0.7.0) have not been tried on the MPC either.
+Anvil 0.8.0 has run on the MPC: on 2026-11-28 its owner made the HYPNOTIK patch with it under hdslaveOS
+0.10.0-hdslave.1 and saved it there. 0.9.0 has been tested in hdslaveOS's own CLAP host code (`clap_check`) and this
+repository's tests, not yet on the MPC. Nobody has reported trying the drum map and the pad banks (0.7.0) there.
 
 0.6.2 hardens what a host can send — a missing or non-finite tempo reads as 120 and a sample rate that is no rate
 as 48 kHz, a Play landing mid-step the same at every block size, a state or preset settling at once instead of
@@ -64,13 +65,27 @@ the page and the sound are unchanged (every fingerprint hash holds, and the cost
 VCO 2 alone (see [Presets](#presets)). The engine is untouched: every earlier fingerprint hash holds and the cost is
 0.7.1's to the instruction. The new presets have not been heard on the MPC.
 
+0.9.0 opens on **HYPNOTIK**, its owner's patch, made and saved on the MPC with 0.8.0: a new Anvil starts with it on
+the MPC and the SP-16 alike, and it is first in the list the plug-in gives a host (hdslaveOS's PRESETS page sorts
+the names A to Z, where it is seventh). Its values are the saved patch's to the bit (a new Anvil's saved
+state is byte for byte the one the MPC saved). At its owner's word 0.9.0 also trims the list to fifteen: Default,
+Kick, Ratchet Snare, Random Zap, Ping-Pong Toms, Gut Wobble, Churn Bass, Rust Scream, FM Pluck Bass, FM Kick and FM
+Clang are gone, and Growl Morph and Tidal Morph are new patches under their old names (see [Presets](#presets)).
+The other twelve keep their keys and their sound. A project saved on any preset, a removed one too, sounds as it did:
+it keeps its own values. Only the PRESETS page changes: it lists the fifteen, and a removed preset's name no longer
+matches a row. hdslaveOS marks a project's preset by its name, so a project saved on the old Growl Morph or
+Tidal Morph plays the old patch but shows that name picked: picking it again loads the new patch (Undo
+puts the old one back). The engine is untouched (every fingerprint hash holds but the two redesigned presets'). With
+**Receive program change** set to **Plug-in**, hdslaveOS picks a preset by its place in its A-to-Z list (the user
+presets come after the fifteen), so most program numbers now pick another preset than they did before 0.9.0.
+
 ## freesp16
 
 A 32-bit ARM build for [freesp16](https://freesp16.github.io/) on the SP-16. freesp16 keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them and names the six parameters for the lit tab (`org.sixteen.screen/1`). STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
 
-The download is `hdslave-Anvil-freesp16-0.8.0.zip` in [release 0.8.0](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.8.0). Unzip it at the root of the USB stick the app starts from. `Anvil.clap` then sits in `Plugins/`, the plug-in folder every app on the stick shares (builds made before 2026-11-28 read `freesp16-data/freesp16/Plugins/` instead). On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
+The download is `hdslave-Anvil-freesp16-0.9.0.zip` in [release 0.9.0](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.9.0). Unzip it at the root of the USB stick the app starts from. `Anvil.clap` then sits in `Plugins/`, the plug-in folder every app on the stick shares (builds made before 2026-11-28 read `freesp16-data/freesp16/Plugins/` instead). On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
 
-The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. The host tests pass on it under qemu-arm (0.7.1: 709,698 checks, `make sp16-test`), and the MPC build's fingerprint did not move. 0.6.4 was loaded on a unit on 2026-11-23 and it worked. 0.7.1, with the refreshed editor and the engine of 0.6.5 to 0.7.0, has not been run on a unit yet.
+The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. The host tests pass on it under qemu-arm (0.9.0: 753,046 checks, `make sp16-test`), and the MPC build's fingerprint did not move. 0.6.4 was loaded on a unit on 2026-11-23 and it worked. 0.7.1, with the refreshed editor and the engine of 0.6.5 to 0.7.0, has not been run on a unit yet.
 
 The SP-16 editor marks the selected step in violet and the playing step in lime. On STEPS, **SEQ** marks the selected step’s pitch and velocity on knobs 1–2. **PATCH** marks cutoff, resonance, filter decay and amp decay on knobs 3–6 for the whole patch. Drag a parameter card up or right to increase its value, or down or left to decrease it. Touching a card on VCO or SEQ also selects its encoder bank. The six hardware knobs can continue the edit from the displayed values.
 
@@ -191,49 +206,46 @@ Negative, with 1-2 FM Amt up: the hit starts clean and the FM grows as the envel
 
 ## Presets
 
-Twenty-five factory presets, inside the plug-in: Melodee lists them on the plug-in's PRESETS page (any host with
-CLAP preset discovery does). A preset sets every control, Clock Div and the eight steps too; Default puts everything
-back.
+Fifteen factory presets, inside the plug-in: Melodee lists them on the plug-in's PRESETS page (any host with
+CLAP preset discovery does). A preset sets every control, Clock Div and the eight steps too. A new Anvil opens on the
+first in the plug-in's own list, HYPNOTIK (0.9.0); hdslaveOS's PRESETS page sorts them by name, A to Z.
 
-The fifteen added in 0.8.0, after the first ten, show off the 1-2 FM. VCO 1's triangle modulates VCO 2's frequency, so VCO 2's pitch
+The FM presets (0.8.0, after the 0.2 to 0.7 ones) show off the 1-2 FM. VCO 1's triangle modulates VCO 2's frequency, so VCO 2's pitch
 against VCO 1's is the FM ratio and VCO 2's level is how much of it you hear. With **Seq Pitch Mod on VCO 2** the
 steps move VCO 2 alone: the note stays where VCO 1 is and every step is a new ratio, a new timbre. The growls add what
 moves inside a hit: **VCO EG > FM 1-2 Amt** below zero lets the FM grow as the VCO EG falls, **VCF EG > VCO 2** bends
-the ratio, and each step's velocity sets how far all of it goes. Growl Morph, Sync Snarl, Gut Wobble, Stutter Growl,
-Churn Bass, Rust Scream, Ratio Steps, Tidal Morph and Metal Hats play that way.
+the ratio, and each step's velocity sets how far all of it goes. Growl Morph, Sync Snarl, Stutter Growl, Ratio Steps,
+Tidal Morph and Metal Hats play that way.
 
 | Preset | What it is |
 |---|---|
-| Default | The panel as it opens: both VCOs into the low pass, 1/8 steps |
-| Kick | VCO 1's triangle swept down by a fast VCO EG, a little noise, 1/8 steps |
+| HYPNOTIK | The patch a new Anvil opens with (0.9.0), made on the MPC by Anvil's owner: VCO 2 alone in the mix, a triangle deeply modulated by VCO 1's, the FM riding a short VCO EG, the steps on VCO 2 alone (Seq Pitch Mod: VCO 2) so each one is a new ratio, a resonant low pass, 1/16 steps |
 | FM Perc | VCO 2 frequency-modulated, its depth riding the VCO EG (the new control at +70 %), a stepped pitch line in 1/16 |
 | Sync Bass | VCO 2 hard-synced and swept, a resonant low pass, the slow VCA attack, a pitch line in 1/16 |
 | Noise Hat | White noise through the high pass, accented on the odd 1/16 steps |
 | Acid Steps | A bassline in a key: Quantize Minor Pent, 7 steps swung (58 %), the cutoff following each step's pitch and velocity (Pitch > Cutoff, Vel > Cutoff) |
-| Ratchet Snare | Noise and a swept triangle, every eighth hit twice (Ratchet 2), the backbeat loud, Chance leaving out a few ghost notes |
-| Random Zap | Laser zaps in a Random order: VCO 2 swept down, FM riding the VCO EG, VCF EG > VCO 2, steps a fifth or an octave apart (Quantize Fifths), some left out (Chance) |
-| Ping-Pong Toms | Six toms down a minor scale and back up (Ping-Pong, Length 6, Quantize Minor), swung |
 | Pad Kit | Eight drums on pads 1–8 (notes 36–43, and again on pads 9–16), low to high, the higher brighter (Pitch > Cutoff); with the transport running it plays them as a pattern too. Run: Stop for the pads alone: its Notes: Steps keeps the eight drums on the pads |
-| Growl Morph | The steps move VCO 2 alone (Seq Pitch Mod: VCO 2), so the bass note holds on VCO 1 while each step sets a new FM ratio; inside each hit the FM grows (VCO EG > FM negative), VCO 2 rises (VCF EG > VCO 2 negative) and the filter opens (VCF EG negative), with noise roughing the cutoff |
+| Growl Morph | A bass that talks (redesigned in 0.9.0): a triangle sub on F1 under VCO 2, which the steps throw to a new FM ratio each time (VCO 2 alone); seven steps of 1/16, swung, so the phrase lands somewhere else in every bar. Inside each hit the FM blooms as the VCO EG falls while the filter snaps open and closes and VCO 2 slides up (VCF EG > VCO 2 negative); the loud steps open brighter (Vel > Cutoff), the quiet ones barely |
 | Sync Snarl | VCO 2 hard-synced to VCO 1 with the steps on VCO 2 alone: the pitch stays, each step moves the formant, and the VCO and VCF EGs sweep it down inside the hit; FM from VCO 1 on top |
-| Gut Wobble | A slow growl in eighths: each step VCO 2 alone a fifth or an octave away (Quantize Fifths), the FM blooming as the VCO EG falls, VCO 2 rising, the slow VCA swelling under a closing filter |
 | Stutter Growl | Every eighth three times (Ratchet 3), a new FM ratio each step (VCO 2 alone), each stutter sweeping VCO 2 down, the FM near its harshest, Chance dropping a step now and then |
-| Churn Bass | Quarter notes on a held bass: VCO 2 a hair off VCO 1, each step putting it a little further off (VCO 2 alone, unquantized), so the FM sidebands churn at a different speed every beat |
-| Rust Scream | A screaming lead: VCO 2 three times VCO 1 and deeply modulated, rising into each note (VCF EG > VCO 2 negative) through a resonant filter, the steps on VCO 2 alone in a minor key, in a random order |
 | Ratio Steps | FM laid bare: VCO 1 modulates VCO 2, both triangles, and the steps walk VCO 2 alone up and down the ratios 1, 1.5, 2, 3, 4 (Quantize Fifths): the note holds while the tone steps; each hit brightest on the attack |
-| FM Pluck Bass | A bassline in a minor key: the two VCOs in unison (the steps on both), VCO 2 modulated hard on the attack and settling, VCO 1 under it as a sub, swung |
-| Tidal Morph | A drone in half notes: VCO 1 holds, each step sets VCO 2 (alone, unquantized) to a new ratio, and over each long note the FM grows while the slow VCA and filter swell and fall |
+| Tidal Morph | A drone on C2 that comes in and goes out like the sea (redesigned in 0.9.0): quarter notes ping-pong over seven steps (twelve beats round, so it meets the bar only every three), their velocity rising from 30 % to full and back, the tide. Each step sets VCO 2 alone to a new ratio; inside each note the FM blooms, the filter opens from closed and VCO 2 slides up, the slow VCA swelling it in; the higher the tide the wider it opens (Vel > Cutoff), pink noise through the filter for the surf |
 | Glass Bells | Bells in a minor pentatonic: VCO 2 the note, VCO 1 below it at an unrelated ratio (1 : 1.41) so the partials ring inharmonic, the FM deep on the strike and fading (the steps move both VCOs, keeping the ratio) |
-| FM Kick | Four on the floor with a pickup: VCO 2 a triangle swept down from about 600 Hz, VCO 1 below it modulating it on the attack only (a knock that is gone with the sweep); the steps leave the pitch alone (Seq Pitch Mod Off) |
-| FM Clang | A snare from metal: VCO 2 modulated at an inharmonic ratio, a short drop in pitch, noise for the snap (and roughing the cutoff), on the backbeat with ghost notes |
 | FM Toms | Six toms down a minor scale and back up (Ping-Pong, Length 6), VCO 2 a fifth over VCO 1 and modulated by it on the strike, both swept down a little, swung |
 | Metal Hats | Hi-hats from FM alone: two high square VCOs at an inharmonic ratio, the FM at full depth, a little noise, through the high pass; each step tints VCO 2 a little (VCO 2 alone), accents on the beat |
 | FM Pad Kit | Eight FM drums on pads 1-8 (Notes: Steps; again on pads 9-16), from a kick up to metal, the higher the brighter (Pitch > Cutoff), each struck with an FM knock; with the transport running it plays them as a pattern too (Run: Stop for the pads alone) |
 
 They are the patches the demo renders play: the tests load each preset and check it gives the same values and the
 same samples as the demo's list. The 0.8.0 presets' levels were set by measurement (BS.1770 loudness of the 8-second
-demos: about −24 to −28 LUFS, Metal Hats −30); nobody has listened to them yet. The list only grows: the first ten
-are as they were, and a released preset's key always loads the same preset.
+demos: about −24 to −28 LUFS, Metal Hats −30), and 0.9.0's two new patches were set to the levels of the ones they
+replace (within 0.4 dB); nobody has listened to them yet. They were chosen by measuring how much the sound moves: over
+16 seconds the timbre (the spectral centroid) travels 2.3 times as far in the new Growl Morph as in the old and twice
+as far in Tidal Morph, and neither growl nor tide repeats bar for bar any more. HYPNOTIK's
+values are the ones its owner saved, to the bit.
+
+A key is never given to another preset. HYPNOTIK went in at the top at its owner's word and the rest kept their
+order after it; the eleven presets 0.9.0 took out, also at its owner's word, are refused by key from then on (a host is
+told "no such preset"), and the fingerprint still plays them from the tests' own copy (`tests/retired_presets.h`).
 
 ## The screen
 
@@ -383,7 +395,7 @@ peak, to the bit; a first block that already plays (at the song's top, mid-step,
 that waited a stopped block, to the bit, and Run switched on on a step's frame playing it once; VCO pitch, step pitch on each Seq Pitch
 Mod setting; the new FM control both ways; and finite, bounded output at 60 random and extreme settings.
 
-`tests/fingerprint.cpp` then renders 78 fixed scenarios (each preset, the bench's patches, 24 random patches with the
+`tests/fingerprint.cpp` then renders 80 fixed scenarios (each preset, the eleven 0.9.0 took out among them, a new Anvil as a host opens it, the bench's patches, 24 random patches with the
 buttons, MIDI and knobs moving, other block sizes and rates, stop and jumps, Length and Swing, each Direction with
 Chance and Ratchet, the patch routings, notes playing steps, a loop wrapping inside a block in whole blocks and in
 parts, the pads playing steps with the transport stopped and playing, keys with Run off) and hashes every output

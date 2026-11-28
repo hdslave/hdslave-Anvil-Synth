@@ -7,6 +7,7 @@
 #include "png.h"
 #include "../src/melodee_screen.h"
 #include "../src/sixteen_screen.h"
+#include "retired_presets.h"
 
 #include <clap/clap.h>
 
@@ -122,7 +123,10 @@ struct Instance
     std::map<std::string, clap_id> ids;
     double rate = 48000.0;
 
-    explicit Instance (double sampleRate = 48000.0, uint32_t maxFrames = 4096) : rate (sampleRate)
+    // `opened`: as a host opens a new Anvil, on HYPNOTIK (0.9.0). Otherwise the parameters' own defaults are loaded
+    // before activation (loadDefaults), the patch a new Anvil opened on before 0.9.0, which every other test is written
+    // for: what the Default preset loaded until 0.9.0 took it out.
+    explicit Instance (double sampleRate = 48000.0, uint32_t maxFrames = 4096, bool opened = false) : rate (sampleRate)
     {
         const auto* d = factory->get_plugin_descriptor (factory, 0);
         plugin = factory->create_plugin (factory, &host, d->id);
@@ -136,6 +140,8 @@ struct Instance
             params->get_info (plugin, i, &info);
             ids[info.name] = info.id;
         }
+        if (! opened)
+            CHECK (loadDefaults());
         CHECK (plugin->activate (plugin, rate, 1, maxFrames));
         CHECK (plugin->start_processing (plugin));
     }
@@ -160,6 +166,21 @@ struct Instance
     bool loadPreset (const char* key)
     {
         return presets != nullptr && presets->from_location (plugin, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key);
+    }
+    // Every parameter at its own default: a state that lists none (the plug-in fills what a state leaves out from the
+    // defaults), which sets the values exactly as the Default preset did before 0.9.0.
+    bool loadDefaults()
+    {
+        static const uint8_t none[12] = { 'A', 'N', 'V', 'L', 1, 0, 0, 0, 0, 0, 0, 0 };
+        size_t at = 0;
+        clap_istream is { &at, [] (const clap_istream* s, void* to, uint64_t n) -> int64_t {
+            auto* from = static_cast<size_t*> (s->ctx);
+            const size_t k = std::min<size_t> ((size_t) n, sizeof (none) - *from);
+            std::memcpy (to, none + *from, k);
+            *from += k;
+            return (int64_t) k;
+        } };
+        return state != nullptr && state->load (plugin, &is);
     }
     double value (const std::string& name)
     {
@@ -428,26 +449,36 @@ void testPresets()
         names.push_back (p.name), keys.push_back (p.key);
         CHECK (p.ours && (p.flags & CLAP_PRESET_DISCOVERY_IS_FACTORY_CONTENT) != 0);
     }
-    CHECK ((names == std::vector<std::string> { "Default", "Kick", "FM Perc", "Sync Bass", "Noise Hat", "Acid Steps", "Ratchet Snare",
-                                                "Random Zap", "Ping-Pong Toms", "Pad Kit", "Growl Morph", "Sync Snarl", "Gut Wobble",
-                                                "Stutter Growl", "Churn Bass", "Rust Scream", "Ratio Steps", "FM Pluck Bass", "Tidal Morph",
-                                                "Glass Bells", "FM Kick", "FM Clang", "FM Toms", "Metal Hats", "FM Pad Kit" }));
-    CHECK ((keys == std::vector<std::string> { "default", "kick", "fm-perc", "sync-bass", "noise-hat", "acid-steps", "ratchet-snare",
-                                               "random-zap", "ping-pong-toms", "pad-kit", "growl-morph", "sync-snarl", "gut-wobble",
-                                               "stutter-growl", "churn-bass", "rust-scream", "ratio-steps", "fm-pluck-bass", "tidal-morph",
-                                               "glass-bells", "fm-kick", "fm-clang", "fm-toms", "metal-hats", "fm-pad-kit" }));
+    CHECK ((names == std::vector<std::string> { "HYPNOTIK", "FM Perc", "Sync Bass", "Noise Hat", "Acid Steps", "Pad Kit", "Growl Morph",
+                                                "Sync Snarl", "Stutter Growl", "Ratio Steps", "Tidal Morph", "Glass Bells",
+                                                "FM Toms", "Metal Hats", "FM Pad Kit" }));
+    CHECK ((keys == std::vector<std::string> { "hypnotik", "fm-perc", "sync-bass", "noise-hat", "acid-steps", "pad-kit", "growl-morph",
+                                               "sync-snarl", "stutter-growl", "ratio-steps", "tidal-morph", "glass-bells",
+                                               "fm-toms", "metal-hats", "fm-pad-kit" }));
 
     Instance a;
     CHECK (a.presets != nullptr);
     // Unknown keys and kinds are refused, and the host hears why.
     const int errors = presetErrors;
     CHECK (! a.loadPreset ("no-such-preset") && ! a.loadPreset (nullptr));
-    CHECK (! a.presets->from_location (a.plugin, CLAP_PRESET_DISCOVERY_LOCATION_FILE, "/nowhere", "kick"));
+    CHECK (! a.presets->from_location (a.plugin, CLAP_PRESET_DISCOVERY_LOCATION_FILE, "/nowhere", "fm-perc"));
     CHECK (presetErrors == errors + 3);
-    // Default sets everything back, whatever was turned before; the host is told the values moved.
-    a.setup ({ { "Volume", 0.1 }, { "Cutoff", 0.2 }, { "Hard Sync", 1.0 }, { "Pitch 4", -0.5 }, { "Clock Div", 7.0 } });
+    // 0.9.0: the eleven presets the owner took out are refused too, the host told why, and nothing moves. A project that
+    // was saved on one keeps its sound: hdslaveOS restores the state, and keeps only the preset's name.
+    a.setup ({ { "Volume", 0.1 }, { "Cutoff", 0.2 } });
+    for (const auto& retired : retiredPresets)
+    {
+        const int before = presetErrors;
+        CHECK (! a.loadPreset (retired.key) && presetErrors == before + 1);
+        CHECK (std::fabs (a.value ("Volume") - 0.1) < 1.0e-6 && std::fabs (a.value ("Cutoff") - 0.2) < 1.0e-6);
+        CHECK (std::find (keys.begin(), keys.end(), retired.key) == keys.end()); // and never given to another preset
+    }
+    CHECK (retiredPresets.size() == 11);
+    // A preset sets everything, whatever was turned before: what it lists, and the rest back to the defaults. The host
+    // is told the values moved.
+    a.setup ({ { "Volume", 0.1 }, { "Cutoff", 0.2 }, { "Hard Sync", 1.0 }, { "Pitch 4", 0.5 }, { "Clock Div", 7.0 }, { "Notes", 1.0 } });
     const int rescanned = rescans, loaded = presetsLoaded;
-    CHECK (a.loadPreset ("default"));
+    CHECK (a.loadPreset ("fm-perc"));
     CHECK (rescans == rescanned + 1 && presetsLoaded == loaded + 1);
     for (uint32_t i = 0; i < a.params->count (a.plugin); ++i)
     {
@@ -455,20 +486,161 @@ void testPresets()
         a.params->get_info (a.plugin, i, &info);
         double v = -1.0;
         a.params->get_value (a.plugin, info.id, &v);
-        CHECK (v == info.default_value);
+        const std::string name = info.name;
+        if (name == "Volume" || name == "Hard Sync" || name == "Notes")
+            CHECK (v == info.default_value);
     }
-    // Loaded while playing: the next block plays it (here, Kick's 1/8 steps instead of the 1/32 just set).
+    CHECK (a.value ("Cutoff") == (double) 0.7f && a.value ("Pitch 4") == (double) -0.3f && a.value ("Clock Div") == a.valueOf ("Clock Div", "1/16"));
+    // Loaded while playing: the next block plays it (here, Stutter Growl's 1/8 steps instead of the 1/32 just set).
     std::vector<float> l, r;
     Instance b;
     b.setup ({ { "Clock Div", b.valueOf ("Clock Div", "1/32") } });
     auto t = [] (uint64_t at) { return playingFrom (0.0, 120.0, 48000.0, at); };
     b.render (128, 128, l, r, t);
-    CHECK (b.loadPreset ("kick") && b.value ("Clock Div") == b.valueOf ("Clock Div", "1/8"));
+    CHECK (b.loadPreset ("stutter-growl") && b.value ("Clock Div") == b.valueOf ("Clock Div", "1/8"));
     b.render (48000, 128, l, r, t);
     bool finite = true;
     for (float s : l)
         finite &= std::isfinite (s);
     CHECK (finite);
+}
+
+// 0.9.0: a new Anvil opens on HYPNOTIK, first in the table, the patch its owner saved on the MPC from Anvil 0.8.0.
+// These are that save's bytes: Anvil's own state, as hdslaveOS keeps it inside its user preset file.
+const char* const hypnotikSaved = "414e564c0100000036000000000000007368913d090000000681d53e0a000000d0221b3f03000000295c0f3f04000000ee7c3f3f050000000000803f060000003333133f07000000703d4a3f080000000000803f010000000000004002000000000000002b000000000000000b000000000000000c000000000000000d0000000000803f0e000000643b1f3f0f0000008716193f100000000000000011000000f4fd943e120000003e0a173f1300000000000000140000000000000015000000986e123f16000000d1221b3f320000000000000033000000000000003400000000000000170000000000a0402c000000000000412d0000000000003f2f00000000000000300000000000803f310000000000803f180000000000803f19000000000000001a000000000000002e0000000000000035000000000000001b000000bc74133f1c00000078e9a6be1d000000128340bf1e000000c0ca213e1f0000001804d63e20000000285c0f3f21000000d57869bf220000000000803f230000000000803f240000000000803f250000007368313f260000000000803f270000000000803f280000000000000029000000c1ca613f2a0000009a99193f";
+
+std::vector<uint8_t> fromHex (const char* hex)
+{
+    std::vector<uint8_t> out;
+    for (size_t i = 0; hex[i] != 0 && hex[i + 1] != 0; i += 2)
+        out.push_back ((uint8_t) std::stoi (std::string (hex + i, 2), nullptr, 16));
+    return out;
+}
+
+std::vector<uint8_t> saveState (Instance& a)
+{
+    std::vector<uint8_t> saved;
+    clap_ostream os { &saved, [] (const clap_ostream* s, const void* d, uint64_t n) -> int64_t {
+        auto* v = static_cast<std::vector<uint8_t>*> (s->ctx);
+        v->insert (v->end(), (const uint8_t*) d, (const uint8_t*) d + n);
+        return (int64_t) n;
+    } };
+    CHECK (a.state->save (a.plugin, &os));
+    return saved;
+}
+
+bool loadState (Instance& a, const std::vector<uint8_t>& bytes)
+{
+    struct Reader { const std::vector<uint8_t>* v; size_t at; } reader { &bytes, 0 };
+    clap_istream is { &reader, [] (const clap_istream* s, void* to, uint64_t n) -> int64_t {
+        auto* r = static_cast<Reader*> (s->ctx);
+        const size_t k = std::min<size_t> ((size_t) n, r->v->size() - r->at);
+        std::memcpy (to, r->v->data() + r->at, k);
+        r->at += k;
+        return (int64_t) k;
+    } };
+    return a.state->load (a.plugin, &is);
+}
+
+void testOpening()
+{
+    const std::vector<uint8_t> mpc = fromHex (hypnotikSaved);
+    CHECK (mpc.size() == 12 + 54 * 8);
+    Instance opened (48000.0, 4096, true), preset, loaded, panel;
+    CHECK (preset.loadPreset ("hypnotik"));
+    CHECK (loadState (loaded, mpc));
+    // Every value is the MPC's, to the bit: the new Anvil's, the preset's and the saved state's; and a new Anvil saves
+    // exactly the MPC's bytes.
+    for (auto& [name, id] : opened.ids)
+        CHECK (opened.value (name) == preset.value (name) && opened.value (name) == loaded.value (name));
+    CHECK (saveState (opened) == mpc && saveState (preset) == mpc);
+    CHECK (opened.value ("Clock Div") == opened.valueOf ("Clock Div", "1/16") && opened.value ("Seq Pitch Mod") == opened.valueOf ("Seq Pitch Mod", "VCO 2"));
+    // The parameters' own defaults stay the panel's: the host's reset of a knob, and what a preset or a state leaves
+    // out (the patch the Default preset loaded until 0.9.0 took it out).
+    int moved = 0;
+    for (uint32_t i = 0; i < opened.params->count (opened.plugin); ++i)
+    {
+        clap_param_info info {};
+        opened.params->get_info (opened.plugin, i, &info);
+        double v = -1.0;
+        CHECK (panel.params->get_value (panel.plugin, info.id, &v) && v == info.default_value);
+        moved += opened.value (info.name) != info.default_value;
+    }
+    CHECK (moved == 32);
+    // An older state that lacks parameters fills them from the defaults, not from HYPNOTIK: a state of Volume alone.
+    std::vector<uint8_t> volumeOnly { 'A', 'N', 'V', 'L', 1, 0, 0, 0, 1, 0, 0, 0 };
+    const clap_id volume = opened.id ("Volume");
+    const float half = 0.5f;
+    for (int i = 0; i < 4; ++i)
+        volumeOnly.push_back ((uint8_t) (volume >> (8 * i)));
+    volumeOnly.resize (volumeOnly.size() + 4);
+    std::memcpy (volumeOnly.data() + volumeOnly.size() - 4, &half, 4);
+    Instance older (48000.0, 4096, true);
+    CHECK (loadState (older, volumeOnly));
+    for (uint32_t i = 0; i < older.params->count (older.plugin); ++i)
+    {
+        clap_param_info info {};
+        older.params->get_info (older.plugin, i, &info);
+        CHECK (older.value (info.name) == (info.id == volume ? 0.5 : info.default_value));
+    }
+    // A saved project's full state, loaded as hdslaveOS loads one (activate, then the state), sounds the same into a
+    // new Anvil (HYPNOTIK) as into one at the defaults, to the bit: Run off and Quantize, Seq Pitch Mod and Clock Div away
+    // from HYPNOTIK's, so the load moves what the opening patch set.
+    Instance source;
+    source.setup ({ { "Run", 0.0 }, { "Quantize", 3.0 }, { "Seq Pitch Mod", 0.0 }, { "Clock Div", 3.0 }, { "Pitch 2", 0.4 },
+                    { "VCO 1 Level", 0.9 }, { "Notes", 1.0 } });
+    const std::vector<uint8_t> project = saveState (source);
+    for (const int variant : { 0, 1, 2, 3 }) // Run off and on, each from a stopped block and playing at once
+    {
+        const double run = variant & 1;
+        const bool playingAtOnce = variant >= 2;
+        std::vector<uint8_t> bytes = project;
+        if (run > 0.5) // the same state with Run on
+        {
+            Instance on;
+            on.setup ({ { "Quantize", 3.0 }, { "Seq Pitch Mod", 0.0 }, { "Clock Div", 3.0 }, { "Pitch 2", 0.4 }, { "VCO 1 Level", 0.9 },
+                        { "Notes", 1.0 } });
+            bytes = saveState (on);
+        }
+        Instance intoNew (48000.0, 4096, true), intoDefault;
+        CHECK (loadState (intoNew, bytes) && loadState (intoDefault, bytes));
+        for (auto& [name, id] : intoNew.ids)
+            CHECK (intoNew.value (name) == intoDefault.value (name));
+        std::vector<float> l1, r1, l2, r2;
+        const auto events = [] (uint64_t at, uint32_t, Events& e) {
+            if (at == 23936) // a pad mid-way (Notes: Steps), on a block's first frame
+                e.note (0, CLAP_EVENT_NOTE_ON, 37, 1.0);
+        };
+        const auto still = [] (uint64_t) { return Transport { false, 120.0, 0.0 }; };
+        const auto play = [] (uint64_t at) { return playingFrom (0.0, 120.0, 48000.0, at); };
+        if (! playingAtOnce)
+        {
+            intoNew.render (128, 128, l1, r1, still);
+            intoDefault.render (128, 128, l2, r2, still);
+            CHECK (l1 == l2 && r1 == r2);
+        }
+        intoNew.render (48000, 128, l1, r1, play, events);
+        intoDefault.render (48000, 128, l2, r2, play, events);
+        float loud = 0.0f;
+        for (float x : l1)
+            loud = std::max (loud, std::fabs (x));
+        CHECK (l1 == l2 && r1 == r2 && loud > 0.01f);
+    }
+    // The sound: a new Anvil plays as the preset and the MPC's state do, to the bit, and not as the defaults.
+    std::vector<float> l[4], r[4];
+    Instance* all[4] = { &opened, &preset, &loaded, &panel };
+    const auto rest = [] (uint64_t) { return Transport { false, 120.0, 0.0 }; };
+    const auto t = [] (uint64_t at) { return playingFrom (0.0, 120.0, 48000.0, at); };
+    for (int i = 0; i < 4; ++i)
+    {
+        all[i]->setup ({});
+        all[i]->render (128, 128, l[i], r[i], rest);
+        all[i]->render (96000, 128, l[i], r[i], t);
+    }
+    float peak = 0.0f;
+    for (float x : l[0])
+        peak = std::max (peak, std::fabs (x));
+    CHECK (l[0] == l[1] && r[0] == r[1] && l[0] == l[2] && r[0] == r[2] && peak > 0.05f && l[0] != l[3]);
 }
 
 void testTiming()
@@ -1648,13 +1820,10 @@ void demos (const std::string& folder)
     // give exactly the values listed here and the same sound; the files are rendered from the preset.
     struct Demo { const char* file; const char* preset; std::vector<std::pair<std::string, double>> values; };
     Instance probe;
-    const double fast = probe.valueOf ("VCA EG", "Fast"), slow = probe.valueOf ("VCA EG", "Slow");
-    const double eighth = probe.valueOf ("Clock Div", "1/8"), sixteenth = probe.valueOf ("Clock Div", "1/16");
+    const double slow = probe.valueOf ("VCA EG", "Slow"), sixteenth = probe.valueOf ("Clock Div", "1/16");
     std::vector<Demo> list {
-        { "demo-default.wav", "default", {} },
-        { "demo-kick.wav", "kick", { { "VCO 1 Freq", 0.18 }, { "VCO 1 EG Amt", 0.55 }, { "VCO Decay", 0.25 }, { "VCO 1 Wave", 1.0 }, { "VCO 2 Level", 0.0 },
-                             { "Noise Level", 0.05 }, { "Cutoff", 0.45 }, { "VCF EG Amt", 0.3 }, { "VCF Decay", 0.3 }, { "VCA EG", fast },
-                             { "VCA Decay", 0.45 }, { "Clock Div", eighth } } },
+        // 0.9.0: HYPNOTIK, first in the table (and the patch a new Anvil opens with, testOpening).
+        { "demo-hypnotik.wav", "hypnotik", { { "VCO Decay", 0.071 }, { "1-2 FM Amt", 0.417 }, { "VCO EG > FM 1-2 Amt", 0.60599995 }, { "VCO 1 Freq", 0.56 }, { "VCO 1 EG Amt", 0.748 }, { "VCO 1 Wave", 1.0 }, { "VCO 2 Freq", 0.575 }, { "VCO 2 EG Amt", 0.78999996 }, { "VCO 2 Wave", 1.0 }, { "Seq Pitch Mod", 2.0 }, { "VCO 1 Level", 0.0 }, { "VCO 2 Level", 1.0 }, { "Cutoff", 0.622 }, { "Resonance", 0.598 }, { "VCF Decay", 0.291 }, { "VCF EG Amt", 0.59000003 }, { "VCA Decay", 0.572 }, { "Volume", 0.606 }, { "Clock Div", 5.0 }, { "Pitch 1", 0.576 }, { "Pitch 2", -0.32599998 }, { "Pitch 3", -0.752 }, { "Pitch 4", 0.15799999 }, { "Pitch 5", 0.41799998 }, { "Pitch 6", 0.55999994 }, { "Pitch 7", -0.912 }, { "Pitch 8", 1.0 }, { "Velocity 2", 1.0 }, { "Velocity 3", 0.693 }, { "Velocity 4", 1.0 }, { "Velocity 6", 0.0 }, { "Velocity 7", 0.882 } } },
         { "demo-fm-perc.wav", "fm-perc", { { "1-2 FM Amt", 0.25 }, { "VCO EG > FM 1-2 Amt", 0.7 }, { "VCO Decay", 0.3 }, { "VCO 2 Level", 1.0 },
                                 { "VCO 1 Level", 0.0 }, { "Cutoff", 0.7 }, { "Resonance", 0.4 }, { "VCA Decay", 0.35 }, { "Clock Div", sixteenth },
                                 { "Pitch 2", 0.4 }, { "Pitch 4", -0.3 }, { "Pitch 6", 0.8 }, { "Velocity 3", 0.3 }, { "Velocity 7", 0.5 } } },
@@ -1666,23 +1835,14 @@ void demos (const std::string& folder)
                                   { "Resonance", 0.3 }, { "VCA Decay", 0.15 }, { "Clock Div", sixteenth }, { "Velocity 2", 0.4 }, { "Velocity 4", 0.4 },
                                   { "Velocity 6", 0.4 }, { "Velocity 8", 0.4 } } },
         { "demo-acid-steps.wav", "acid-steps", { { "VCO 1 Freq", 0.34 }, { "VCO 2 Freq", 0.342 }, { "VCO 1 Level", 0.7 }, { "VCO 2 Level", 0.6 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 EG Amt", 0.0 }, { "VCO Decay", 0.3 }, { "Cutoff", 0.42 }, { "Resonance", 0.6 }, { "VCF EG Amt", 0.45 }, { "VCF Decay", 0.33 }, { "VCA Decay", 0.42 }, { "Clock Div", 5.0 }, { "Length", 7.0 }, { "Swing", 0.58 }, { "Quantize", 4.0 }, { "Pitch > Cutoff", 0.5 }, { "Vel > Cutoff", 0.4 }, { "Pitch 3", 0.2 }, { "Pitch 4", 0.05 }, { "Pitch 6", 0.117 }, { "Pitch 7", 0.083 }, { "Velocity 2", 0.5 }, { "Velocity 3", 0.8 }, { "Velocity 4", 0.6 }, { "Velocity 5", 1.0 }, { "Velocity 6", 0.4 }, { "Velocity 7", 0.7 } } },
-        { "demo-ratchet-snare.wav", "ratchet-snare", { { "VCO 1 Freq", 0.565 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 EG Amt", 0.15 }, { "VCO Decay", 0.2 }, { "VCO 1 Level", 0.5 }, { "VCO 2 Level", 0.0 }, { "Noise Level", 0.85 }, { "Cutoff", 0.72 }, { "Resonance", 0.25 }, { "VCF EG Amt", 0.2 }, { "VCF Decay", 0.25 }, { "VCA Decay", 0.3 }, { "Clock Div", 3.0 }, { "Ratchet", 2.0 }, { "Chance", 0.85 }, { "Velocity 1", 0.35 }, { "Velocity 2", 0.25 }, { "Velocity 3", 1.0 }, { "Velocity 4", 0.3 }, { "Velocity 5", 0.35 }, { "Velocity 6", 0.25 }, { "Velocity 7", 1.0 }, { "Velocity 8", 0.45 } } },
-        { "demo-random-zap.wav", "random-zap", { { "VCO 2 Freq", 0.75 }, { "VCO 2 EG Amt", 0.7 }, { "VCO Decay", 0.28 }, { "1-2 FM Amt", 0.3 }, { "VCO EG > FM 1-2 Amt", 0.5 }, { "VCO 1 Freq", 0.45 }, { "VCO 1 Level", 0.0 }, { "VCO 2 Level", 1.0 }, { "Cutoff", 0.8 }, { "Resonance", 0.35 }, { "VCF EG Amt", 0.0 }, { "VCF EG > VCO 2", 0.25 }, { "VCF Decay", 0.35 }, { "VCA Decay", 0.32 }, { "Clock Div", 5.0 }, { "Direction", 3.0 }, { "Chance", 0.7 }, { "Quantize", 6.0 }, { "Pitch 2", 0.2 }, { "Pitch 3", -0.2 }, { "Pitch 4", 0.117 }, { "Pitch 5", 0.3 }, { "Pitch 6", -0.1 }, { "Pitch 7", 0.4 }, { "Pitch 8", 0.083 }, { "Velocity 2", 0.7 }, { "Velocity 3", 0.9 }, { "Velocity 4", 0.6 }, { "Velocity 6", 0.8 }, { "Velocity 7", 0.65 }, { "Velocity 8", 0.75 } } },
-        { "demo-ping-pong-toms.wav", "ping-pong-toms", { { "VCO 1 Freq", 0.42 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 EG Amt", 0.25 }, { "VCO Decay", 0.3 }, { "VCO 2 Freq", 0.425 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 0.4 }, { "VCO 2 EG Amt", 0.25 }, { "Noise Level", 0.05 }, { "Cutoff", 0.6 }, { "Resonance", 0.2 }, { "VCF EG Amt", 0.25 }, { "VCF Decay", 0.35 }, { "VCA Decay", 0.45 }, { "Clock Div", 5.0 }, { "Length", 6.0 }, { "Direction", 2.0 }, { "Swing", 0.62 }, { "Quantize", 3.0 }, { "Pitch 1", 0.15 }, { "Pitch 2", 0.1 }, { "Pitch 3", 0.05 }, { "Pitch 5", -0.05 }, { "Pitch 6", -0.1 }, { "Velocity 2", 0.7 }, { "Velocity 3", 0.85 }, { "Velocity 4", 0.6 }, { "Velocity 5", 0.9 }, { "Velocity 6", 0.65 } } },
         { "demo-pad-kit.wav", "pad-kit", { { "Notes", 1.0 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Freq", 0.3 }, { "VCO 1 EG Amt", 0.5 }, { "VCO Decay", 0.22 }, { "VCO 1 Level", 1.0 }, { "VCO 2 Level", 0.0 }, { "Noise Level", 0.35 }, { "Cutoff", 0.5 }, { "Resonance", 0.15 }, { "VCF EG Amt", 0.35 }, { "VCF Decay", 0.25 }, { "VCA Decay", 0.35 }, { "Pitch > Cutoff", 0.8 }, { "Vel > Cutoff", 0.3 }, { "Clock Div", 5.0 }, { "Pitch 2", 0.25 }, { "Pitch 3", 0.4 }, { "Pitch 4", 0.55 }, { "Pitch 5", 0.7 }, { "Pitch 6", 0.85 }, { "Pitch 7", 1.0 }, { "Pitch 8", 0.6 }, { "Velocity 2", 0.5 }, { "Velocity 3", 0.8 }, { "Velocity 4", 0.5 }, { "Velocity 5", 0.9 }, { "Velocity 6", 0.45 }, { "Velocity 7", 0.7 } } },
-        // 0.8.0: the FM set, after the ten above.
-        { "demo-growl-morph.wav", "growl-morph", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.3278 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 1 Level", 0.5 }, { "VCO 2 Freq", 0.4278 }, { "VCO 2 EG Amt", 0.0 }, { "VCO 2 Level", 1.0 }, { "1-2 FM Amt", 0.72 }, { "VCO EG > FM 1-2 Amt", -0.5 }, { "VCO Decay", 0.48 }, { "VCF EG > VCO 2", -0.12 }, { "Resonance", 0.62 }, { "VCF EG Amt", -0.25 }, { "VCF Decay", 0.45 }, { "Noise/VCF Mod", 0.15 }, { "VCA Decay", 0.62 }, { "Clock Div", 5.0 }, { "Swing", 0.56 }, { "Pitch 2", 0.1167 }, { "Pitch 3", 0.2 }, { "Pitch 4", 0.05 }, { "Pitch 5", 0.1667 }, { "Pitch 6", 0.0833 }, { "Pitch 7", 0.25 }, { "Pitch 8", -0.0833 }, { "Velocity 2", 0.55 }, { "Velocity 6", 0.45 }, { "Velocity 7", 0.85 }, { "Velocity 8", 0.7 } } },
+        // 0.8.0: the FM set (Growl Morph and Tidal Morph as 0.9.0 redesigned them).
+        { "demo-growl-morph.wav", "growl-morph", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.3278 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 1 Level", 0.55 }, { "VCO 2 Freq", 0.4278 }, { "VCO 2 EG Amt", 0.0 }, { "VCO 2 Level", 1.0 }, { "1-2 FM Amt", 0.55 }, { "VCO EG > FM 1-2 Amt", -0.6 }, { "VCO Decay", 0.5 }, { "VCF EG > VCO 2", -0.15 }, { "Cutoff", 0.42 }, { "Resonance", 0.65 }, { "VCF EG Amt", 0.45 }, { "VCF Decay", 0.42 }, { "Vel > Cutoff", 0.35 }, { "Noise/VCF Mod", 0.12 }, { "VCA Decay", 0.5 }, { "Volume", 0.88 }, { "Clock Div", 5.0 }, { "Length", 7.0 }, { "Swing", 0.57 }, { "Pitch 2", 0.2 }, { "Pitch 3", 0.1167 }, { "Pitch 4", 0.3167 }, { "Pitch 5", 0.05 }, { "Pitch 6", 0.25 }, { "Pitch 7", -0.0833 }, { "Velocity 1", 1.0 }, { "Velocity 2", 0.45 }, { "Velocity 3", 0.8 }, { "Velocity 4", 0.35 }, { "Velocity 5", 1.0 }, { "Velocity 6", 0.55 }, { "Velocity 7", 0.7 } } },
         { "demo-sync-snarl.wav", "sync-snarl", { { "Seq Pitch Mod", 2.0 }, { "Hard Sync", 1.0 }, { "VCO 1 Freq", 0.3445 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 1 Level", 0.45 }, { "VCO 2 Freq", 0.4028 }, { "VCO 2 EG Amt", 0.15 }, { "VCO 2 Level", 1.0 }, { "VCF EG > VCO 2", 0.12 }, { "1-2 FM Amt", 0.45 }, { "VCO EG > FM 1-2 Amt", 0.25 }, { "VCO Decay", 0.36 }, { "Cutoff", 0.58 }, { "Resonance", 0.58 }, { "VCF Decay", 0.38 }, { "VCA Decay", 0.5 }, { "Volume", 0.76 }, { "Clock Div", 5.0 }, { "Swing", 0.55 }, { "Pitch 2", 0.25 }, { "Pitch 3", 0.1 }, { "Pitch 4", 0.4 }, { "Pitch 5", 0.05 }, { "Pitch 6", 0.33 }, { "Pitch 7", 0.18 }, { "Pitch 8", 0.5 }, { "Velocity 3", 0.85 }, { "Velocity 4", 0.5 }, { "Velocity 5", 0.95 }, { "Velocity 6", 0.55 }, { "Velocity 8", 0.65 } } },
-        { "demo-gut-wobble.wav", "gut-wobble", { { "Seq Pitch Mod", 2.0 }, { "Quantize", 6.0 }, { "VCO 1 Freq", 0.3195 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.62 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.3195 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.66 }, { "VCO EG > FM 1-2 Amt", -0.44 }, { "VCO Decay", 0.56 }, { "VCF EG > VCO 2", -0.1 }, { "Cutoff", 0.46 }, { "Resonance", 0.6 }, { "VCF EG Amt", 0.42 }, { "VCF Decay", 0.5 }, { "VCA EG", 1.0 }, { "VCA Decay", 0.66 }, { "Pitch 2", 0.2 }, { "Pitch 3", 0.1167 }, { "Pitch 4", 0.3167 }, { "Pitch 6", 0.4 }, { "Pitch 7", 0.1167 }, { "Pitch 8", 0.2 }, { "Velocity 3", 0.9 }, { "Velocity 4", 0.5 }, { "Velocity 6", 0.7 }, { "Velocity 7", 0.85 }, { "Velocity 8", 0.55 } } },
         { "demo-stutter-growl.wav", "stutter-growl", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.3611 }, { "VCO 1 Level", 0.4 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.4611 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.78 }, { "VCO EG > FM 1-2 Amt", -0.3 }, { "VCO Decay", 0.32 }, { "VCF EG > VCO 2", 0.18 }, { "Cutoff", 0.55 }, { "Resonance", 0.66 }, { "VCF EG Amt", 0.35 }, { "VCF Decay", 0.3 }, { "Noise/VCF Mod", 0.2 }, { "Volume", 0.82 }, { "Ratchet", 3.0 }, { "Chance", 0.9 }, { "Pitch 2", 0.0833 }, { "Pitch 3", -0.1167 }, { "Pitch 4", 0.2 }, { "Pitch 5", 0.05 }, { "Pitch 6", 0.1333 }, { "Pitch 7", -0.0333 }, { "Pitch 8", 0.25 }, { "Velocity 2", 0.7 }, { "Velocity 3", 0.9 }, { "Velocity 6", 0.65 }, { "Velocity 7", 0.85 }, { "Velocity 8", 0.75 } } },
-        { "demo-churn-bass.wav", "churn-bass", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.3611 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.62 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.3619 }, { "VCO 2 Level", 0.9 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.62 }, { "VCO EG > FM 1-2 Amt", 0.15 }, { "VCO Decay", 0.55 }, { "Cutoff", 0.52 }, { "Resonance", 0.5 }, { "VCF EG Amt", 0.25 }, { "VCF Decay", 0.62 }, { "VCA EG", 1.0 }, { "VCA Decay", 0.74 }, { "Clock Div", 1.0 }, { "Pitch 2", 0.012 }, { "Pitch 3", 0.025 }, { "Pitch 4", 0.006 }, { "Pitch 5", 0.035 }, { "Pitch 6", 0.018 }, { "Pitch 7", 0.03 }, { "Pitch 8", 0.009 }, { "Velocity 2", 0.8 }, { "Velocity 3", 0.9 }, { "Velocity 4", 0.75 }, { "Velocity 6", 0.85 }, { "Velocity 7", 0.95 }, { "Velocity 8", 0.8 } } },
-        { "demo-rust-scream.wav", "rust-scream", { { "Seq Pitch Mod", 2.0 }, { "Quantize", 3.0 }, { "Direction", 3.0 }, { "Chance", 0.85 }, { "VCO 1 Freq", 0.4611 }, { "VCO 1 Level", 0.3 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.6196 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.7 }, { "VCO EG > FM 1-2 Amt", 0.25 }, { "VCO Decay", 0.5 }, { "VCF EG > VCO 2", -0.2 }, { "Cutoff", 0.66 }, { "Resonance", 0.68 }, { "VCF EG Amt", 0.2 }, { "VCF Decay", 0.5 }, { "Noise/VCF Mod", 0.2 }, { "VCA EG", 1.0 }, { "VCA Decay", 0.6 }, { "Volume", 0.66 }, { "Pitch 2", 0.0833 }, { "Pitch 3", -0.1167 }, { "Pitch 4", 0.2 }, { "Pitch 5", 0.05 }, { "Pitch 6", -0.2 }, { "Pitch 7", 0.1333 }, { "Pitch 8", 0.2833 }, { "Velocity 2", 0.75 }, { "Velocity 3", 0.9 }, { "Velocity 5", 0.95 }, { "Velocity 6", 0.7 }, { "Velocity 7", 0.85 }, { "Velocity 8", 0.8 } } },
         { "demo-ratio-steps.wav", "ratio-steps", { { "Seq Pitch Mod", 2.0 }, { "Quantize", 6.0 }, { "VCO 1 Freq", 0.3861 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.0 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.3861 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.5 }, { "VCO EG > FM 1-2 Amt", 0.45 }, { "VCO Decay", 0.4 }, { "Cutoff", 0.78 }, { "Resonance", 0.2 }, { "VCF EG Amt", 0.2 }, { "VCA Decay", 0.45 }, { "Volume", 0.8 }, { "Clock Div", 5.0 }, { "Pitch 2", 0.1167 }, { "Pitch 3", 0.2 }, { "Pitch 4", 0.3167 }, { "Pitch 5", 0.4 }, { "Pitch 6", 0.3167 }, { "Pitch 7", 0.2 }, { "Pitch 8", 0.1167 }, { "Velocity 2", 0.7 }, { "Velocity 3", 0.85 }, { "Velocity 4", 0.7 }, { "Velocity 6", 0.7 }, { "Velocity 7", 0.85 }, { "Velocity 8", 0.7 } } },
-        { "demo-fm-pluck-bass.wav", "fm-pluck-bass", { { "Quantize", 3.0 }, { "VCO 1 Freq", 0.3611 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.5 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.3611 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.3 }, { "VCO EG > FM 1-2 Amt", 0.7 }, { "Resonance", 0.3 }, { "VCF EG Amt", 0.35 }, { "VCF Decay", 0.33 }, { "VCA Decay", 0.45 }, { "Volume", 1.0 }, { "Clock Div", 5.0 }, { "Swing", 0.57 }, { "Pitch 3", 0.2 }, { "Pitch 5", 0.05 }, { "Pitch 6", 0.1167 }, { "Pitch 7", 0.1667 }, { "Pitch 8", -0.0333 }, { "Velocity 2", 0.5 }, { "Velocity 5", 0.9 }, { "Velocity 6", 0.5 }, { "Velocity 7", 0.75 } } },
-        { "demo-tidal-morph.wav", "tidal-morph", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.3861 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.6 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.3861 }, { "VCO 2 Level", 0.85 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.55 }, { "VCO EG > FM 1-2 Amt", -0.3 }, { "VCO Decay", 0.75 }, { "VCF EG > VCO 2", -0.06 }, { "Cutoff", 0.5 }, { "Resonance", 0.5 }, { "VCF Decay", 0.8 }, { "VCA EG", 1.0 }, { "VCA Decay", 0.86 }, { "Volume", 0.75 }, { "Clock Div", 0.0 }, { "Pitch 2", 0.1 }, { "Pitch 3", 0.0583 }, { "Pitch 4", 0.2 }, { "Pitch 5", 0.1583 }, { "Pitch 6", 0.0167 }, { "Pitch 7", 0.3 }, { "Pitch 8", 0.1167 }, { "Velocity 2", 0.7 }, { "Velocity 3", 0.85 }, { "Velocity 5", 0.95 }, { "Velocity 6", 0.75 }, { "Velocity 8", 0.65 } } },
+        { "demo-tidal-morph.wav", "tidal-morph", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.3861 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.55 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.3861 }, { "VCO 2 Level", 0.85 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.6 }, { "VCO EG > FM 1-2 Amt", -0.45 }, { "VCO Decay", 0.62 }, { "VCF EG > VCO 2", -0.14 }, { "Cutoff", 0.55 }, { "Resonance", 0.62 }, { "VCF Decay", 0.62 }, { "VCF EG Amt", -0.5 }, { "Vel > Cutoff", 0.6 }, { "Noise Color", 1.0 }, { "Noise Level", 0.22 }, { "Noise/VCF Mod", 0.1 }, { "VCA EG", 1.0 }, { "VCA Decay", 0.8 }, { "Volume", 0.72 }, { "Clock Div", 1.0 }, { "Length", 7.0 }, { "Direction", 2.0 }, { "Pitch 2", 0.117 }, { "Pitch 3", 0.2017 }, { "Pitch 4", 0.065 }, { "Pitch 5", 0.3167 }, { "Pitch 6", 0.15 }, { "Pitch 7", 0.4 }, { "Velocity 1", 0.3 }, { "Velocity 2", 0.45 }, { "Velocity 3", 0.6 }, { "Velocity 4", 0.75 }, { "Velocity 5", 0.9 }, { "Velocity 6", 1.0 }, { "Velocity 7", 0.95 } } },
         { "demo-glass-bells.wav", "glass-bells", { { "Quantize", 4.0 }, { "VCO 1 Freq", 0.5361 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.0 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.5861 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.2 }, { "VCO EG > FM 1-2 Amt", 0.6 }, { "VCO Decay", 0.45 }, { "Cutoff", 0.85 }, { "Resonance", 0.1 }, { "VCF EG Amt", 0.0 }, { "VCA Decay", 0.62 }, { "Volume", 0.55 }, { "Clock Div", 5.0 }, { "Swing", 0.55 }, { "Pitch 2", 0.05 }, { "Pitch 3", 0.1167 }, { "Pitch 4", 0.1667 }, { "Pitch 5", 0.2 }, { "Pitch 6", 0.1667 }, { "Pitch 7", 0.1167 }, { "Pitch 8", 0.25 }, { "Velocity 4", 0.55 }, { "Velocity 5", 0.95 }, { "Velocity 7", 0.75 }, { "Velocity 8", 0.7 } } },
-        { "demo-fm-kick.wav", "fm-kick", { { "Seq Pitch Mod", 1.0 }, { "VCO 1 Freq", 0.286 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.0 }, { "VCO 1 EG Amt", 0.45 }, { "VCO 2 Freq", 0.3445 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.45 }, { "VCO EG > FM 1-2 Amt", 0.4 }, { "VCO Decay", 0.24 }, { "Resonance", 0.1 }, { "VCF Decay", 0.28 }, { "VCA Decay", 0.5 }, { "Volume", 0.8 }, { "Velocity 2", 0.0 }, { "Velocity 3", 1.0 }, { "Velocity 4", 0.0 }, { "Velocity 6", 0.0 }, { "Velocity 7", 1.0 }, { "Velocity 8", 0.4 } } },
-        { "demo-fm-clang.wav", "fm-clang", { { "Seq Pitch Mod", 1.0 }, { "VCO 1 Freq", 0.5361 }, { "VCO 1 Level", 0.3 }, { "VCO 1 EG Amt", 0.1 }, { "VCO 2 Freq", 0.5861 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 0.9 }, { "VCO 2 EG Amt", 0.1 }, { "1-2 FM Amt", 0.45 }, { "VCO EG > FM 1-2 Amt", 0.35 }, { "VCO Decay", 0.28 }, { "Noise Level", 0.8 }, { "Noise/VCF Mod", 0.25 }, { "Cutoff", 0.7 }, { "Resonance", 0.3 }, { "VCF EG Amt", 0.25 }, { "VCF Decay", 0.3 }, { "VCA Decay", 0.45 }, { "Volume", 1.0 }, { "Velocity 1", 0.2 }, { "Velocity 2", 0.0 }, { "Velocity 3", 1.0 }, { "Velocity 4", 0.25 }, { "Velocity 5", 0.0 }, { "Velocity 6", 0.2 }, { "Velocity 7", 1.0 }, { "Velocity 8", 0.35 } } },
         { "demo-fm-toms.wav", "fm-toms", { { "Quantize", 3.0 }, { "Direction", 2.0 }, { "Length", 6.0 }, { "VCO 1 Freq", 0.4445 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.4 }, { "VCO 1 EG Amt", 0.22 }, { "VCO 2 Freq", 0.503 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 0.9 }, { "VCO 2 EG Amt", 0.22 }, { "1-2 FM Amt", 0.2 }, { "VCO EG > FM 1-2 Amt", 0.4 }, { "VCO Decay", 0.3 }, { "Noise Level", 0.05 }, { "Cutoff", 0.62 }, { "Resonance", 0.2 }, { "VCF EG Amt", 0.25 }, { "VCA Decay", 0.48 }, { "Volume", 0.75 }, { "Clock Div", 5.0 }, { "Swing", 0.6 }, { "Pitch 1", 0.25 }, { "Pitch 2", 0.2 }, { "Pitch 3", 0.1667 }, { "Pitch 4", 0.1167 }, { "Pitch 5", 0.05 }, { "Velocity 1", 0.9 }, { "Velocity 2", 0.7 }, { "Velocity 3", 0.85 }, { "Velocity 4", 0.65 }, { "Velocity 5", 0.95 }, { "Velocity 6", 0.75 } } },
         { "demo-metal-hats.wav", "metal-hats", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.7796 }, { "VCO 1 Level", 0.3 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.8352 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.85 }, { "VCO Decay", 0.2 }, { "Noise Level", 0.35 }, { "VCF Mode", 1.0 }, { "Cutoff", 0.7 }, { "Resonance", 0.3 }, { "VCF EG Amt", 0.1 }, { "VCF Decay", 0.2 }, { "VCA Decay", 0.25 }, { "Volume", 0.8 }, { "Clock Div", 5.0 }, { "Pitch 2", 0.01 }, { "Pitch 3", -0.008 }, { "Pitch 4", 0.015 }, { "Pitch 6", 0.006 }, { "Pitch 7", -0.012 }, { "Pitch 8", 0.02 }, { "Velocity 2", 0.35 }, { "Velocity 3", 0.65 }, { "Velocity 4", 0.35 }, { "Velocity 5", 0.9 }, { "Velocity 6", 0.35 }, { "Velocity 7", 0.65 }, { "Velocity 8", 0.5 } } },
         { "demo-fm-pad-kit.wav", "fm-pad-kit", { { "Notes", 1.0 }, { "VCO 1 Freq", 0.3195 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.3 }, { "VCO 1 EG Amt", 0.35 }, { "VCO 2 Freq", 0.3695 }, { "VCO 2 Wave", 1.0 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.35 }, { "1-2 FM Amt", 0.15 }, { "VCO EG > FM 1-2 Amt", 0.5 }, { "VCO Decay", 0.24 }, { "Noise Level", 0.3 }, { "Cutoff", 0.48 }, { "VCF Decay", 0.25 }, { "Pitch > Cutoff", 0.7 }, { "Vel > Cutoff", 0.3 }, { "Volume", 0.75 }, { "Clock Div", 5.0 }, { "Pitch 2", 0.2 }, { "Pitch 3", 0.3 }, { "Pitch 4", 0.4 }, { "Pitch 5", 0.55 }, { "Pitch 6", 0.7 }, { "Pitch 7", 0.85 }, { "Pitch 8", 1.0 }, { "Velocity 2", 0.5 }, { "Velocity 4", 0.5 }, { "Velocity 5", 0.9 }, { "Velocity 6", 0.45 }, { "Velocity 7", 0.7 }, { "Velocity 8", 0.55 } } },
@@ -1810,9 +1970,11 @@ void testScreen (const std::string& folder)
     CHECK (paints > before);
     CHECK (paint());
     before = paints;
-    CHECK (a.loadPreset ("kick"));
+    CHECK (a.loadPreset ("fm-perc"));
     CHECK (paints > before);
-    CHECK (a.loadPreset ("default"));
+    before = paints;
+    CHECK (a.loadDefaults()); // a state loaded asks for one too, and puts back the defaults the rest is written for
+    CHECK (paints > before);
     // STEPS: K1-K3 are step 1's Pitch and Velocity and the Cutoff; the wheel picks step 3.
     CHECK ((knobs() == std::vector<clap_id> { a.id ("Pitch 1"), a.id ("Velocity 1"), a.id ("Cutoff") }));
     CHECK (in (MELODEE_SCREEN_WHEEL, 2));
@@ -2929,6 +3091,7 @@ int main (int argc, char** argv)
     testParameters();
     testState();
     testPresets();
+    testOpening();
     testTiming();
     testStopRestartJump();
     testLoopsAndClockChanges();
