@@ -68,7 +68,7 @@ VCO 2 alone (see [Presets](#presets)). The engine is untouched: every earlier fi
 
 A 32-bit ARM build for [freesp16](https://freesp16.github.io/) on the SP-16. freesp16 keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them and names the six parameters for the lit tab (`org.sixteen.screen/1`). STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
 
-The download is `hdslave-Anvil-freesp16-0.7.1.zip` in [release 0.7.1](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.7.1). Unzip it at the root of the USB stick freesp16 starts from. `Anvil.clap` then sits in `freesp16-data/freesp16/Plugins/`. On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
+The download is `hdslave-Anvil-freesp16-0.8.0.zip` in [release 0.8.0](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.8.0). Unzip it at the root of the USB stick the app starts from. `Anvil.clap` then sits in `Plugins/`, the plug-in folder every app on the stick shares (builds made before 2026-11-28 read `freesp16-data/freesp16/Plugins/` instead). On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
 
 The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. The host tests pass on it under qemu-arm (0.7.1: 709,698 checks, `make sp16-test`), and the MPC build's fingerprint did not move. 0.6.4 was loaded on a unit on 2026-11-23 and it worked. 0.7.1, with the refreshed editor and the engine of 0.6.5 to 0.7.0, has not been run on a unit yet.
 
