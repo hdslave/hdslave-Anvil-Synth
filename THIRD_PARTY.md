@@ -6,4 +6,6 @@ Departure Mono by Helena Zhang supplies the 7 × 12 interface glyphs under the S
 
 The SP-16 uses Barlow SemiBold by the Barlow Project Authors, licensed under the SIL Open Font License 1.1. [Font](assets/fonts/Barlow-SemiBold.ttf) · [Licence](licenses/OFL-barlow.txt) · [Glyph generator](tools/ui_preview/sp16_font.py)
 
+The SP-16 screen extension headers (`third_party/sp16plugins/sixteen/screen.h` for `org.sixteen.screen/2` and `third_party/sp16plugins/sixteen/screen-v1.h` for `org.sixteen.screen/1`) come from the `sp16plugins` standard under the MIT License. [Licence](licenses/MIT-freesp16-sdk.txt)
+
 The preview compositor takes its soft keys from a capture of Melodee running the Anvil plug-in. The parameter displays and sequence graphics are rendered by Anvil itself.

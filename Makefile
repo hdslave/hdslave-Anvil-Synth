@@ -11,13 +11,13 @@ WARN := -Wall -Wextra -Werror
 # The MPC's cores. -ffp-contract=fast lets the compiler fuse multiply-adds; nothing here relies on IEEE errno,
 # traps or exceptions.
 OPT := -O3 -mcpu=cortex-a55 -ffp-contract=fast -fno-math-errno -fno-trapping-math
-CXXFLAGS := -std=c++17 $(OPT) $(WARN) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Ithird_party/clap/include -Isrc
+CXXFLAGS := -std=c++17 $(OPT) $(WARN) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc
 # Only clap_entry is exported; libstdc++ and libgcc are linked in so the MPC needs nothing beyond libc and libm. -s
 # leaves out the symbol table (the code is the same; the exported clap_entry stays).
 LDFLAGS := -shared -s -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,-z,now -Wl,-O1 -Wl,--version-script=src/exports.map
 
 SOURCES := src/anvil.cpp
-HEADERS := $(wildcard src/*.h src/ui/*.h)
+HEADERS := $(wildcard src/*.h src/ui/*.h third_party/sp16plugins/sixteen/*.h)
 
 .PHONY: all test bench clean fingerprint-update sanitize sp16 sp16-test
 all: $(OUT)/Anvil.clap
@@ -26,9 +26,9 @@ $(OUT)/Anvil.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) $(SOURCES) $(LDFLAGS) -o $@
 
-$(OUT)/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h Makefile
+$(OUT)/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h third_party/sp16plugins/sixteen/screen.h third_party/sp16plugins/sixteen/screen-v1.h Makefile
 	@mkdir -p $(OUT)
-	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include tests/host.cpp -ldl -o $@
+	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -ldl -o $@
 
 $(OUT)/fingerprint: tests/fingerprint.cpp tests/fingerprint_scenarios.h tests/retired_presets.h Makefile
 	@mkdir -p $(OUT)
@@ -44,7 +44,7 @@ fingerprint-update: $(OUT)/Anvil.clap $(OUT)/fingerprint
 
 $(OUT)/bench: tests/bench.cpp $(SOURCES) $(HEADERS) Makefile
 	@mkdir -p $(OUT)
-	$(CXX) -std=c++17 $(OPT) $(WARN) -g -Ithird_party/clap/include -Isrc tests/bench.cpp -o $@
+	$(CXX) -std=c++17 $(OPT) $(WARN) -g -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/bench.cpp -o $@
 
 bench: $(OUT)/bench
 
@@ -57,7 +57,7 @@ SAN_ENV := ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stac
 sanitize:
 	@mkdir -p $(OUT)/asan
 	$(CXX) $(subst -O3,-O1,$(CXXFLAGS)) $(SAN) $(SOURCES) -shared -Wl,--version-script=src/exports.map -o $(OUT)/asan/Anvil.clap
-	$(CXX) -std=c++17 -O1 $(WARN) $(SAN) -Ithird_party/clap/include tests/host.cpp -ldl -o $(OUT)/asan/host
+	$(CXX) -std=c++17 -O1 $(WARN) $(SAN) -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -ldl -o $(OUT)/asan/host
 	$(CXX) -std=c++17 -O1 $(WARN) $(SAN) -Ithird_party/clap/include tests/fingerprint.cpp -ldl -o $(OUT)/asan/fingerprint
 	$(SAN_ENV) $(OUT)/asan/host $(OUT)/asan/Anvil.clap $(OUT)/asan
 	@$(SAN_ENV) $(OUT)/asan/fingerprint $(OUT)/asan/Anvil.clap tests/fingerprint.txt > $(OUT)/asan/fingerprint.log 2>&1; \
@@ -73,7 +73,7 @@ clean:
 # (arm-linux-gnueabi-g++ is not on the Mac). Output build/Anvil-sp16.clap.
 SP16_CXX ?= arm-linux-gnueabi-g++
 SP16_OPT := -O3 -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -ffp-contract=fast -fno-math-errno -fno-trapping-math
-SP16_CXXFLAGS := -std=c++17 $(SP16_OPT) $(WARN) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Ithird_party/clap/include -Isrc
+SP16_CXXFLAGS := -std=c++17 $(SP16_OPT) $(WARN) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc
 
 sp16: $(OUT)/Anvil-sp16.clap
 
@@ -84,9 +84,9 @@ $(OUT)/Anvil-sp16.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 # The host tests on the device object, under qemu-arm as a Cortex-A9 with the toolchain's glibc 2.13 sysroot, also in
 # sp16-toolchain:gcc11-egl. The test program links libstdc++ statically: the sysroot's is older than GCC 11's.
 # Pictures go to build/sp16/.
-$(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h src/sixteen_screen.h Makefile
+$(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h third_party/sp16plugins/sixteen/screen.h third_party/sp16plugins/sixteen/screen-v1.h Makefile
 	@mkdir -p $(OUT)/sp16
-	$(SP16_CXX) -std=c++17 -O2 $(WARN) -Wno-psabi -Ithird_party/clap/include tests/host.cpp -static-libstdc++ -static-libgcc -ldl -o $@
+	$(SP16_CXX) -std=c++17 -O2 $(WARN) -Wno-psabi -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -static-libstdc++ -static-libgcc -ldl -o $@
 
 sp16-test: $(OUT)/Anvil-sp16.clap $(OUT)/sp16/host
 	sp16-check-glibc $(OUT)/Anvil-sp16.clap

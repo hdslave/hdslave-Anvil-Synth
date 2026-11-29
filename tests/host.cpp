@@ -6,7 +6,8 @@
 #include "wav.h"
 #include "png.h"
 #include "../src/melodee_screen.h"
-#include "../src/sixteen_screen.h"
+#include <sixteen/screen.h>
+#include <sixteen/screen-v1.h>
 #include "retired_presets.h"
 
 #include <clap/clap.h>
@@ -37,6 +38,11 @@ const clap_plugin_factory* factory = nullptr;
 
 // The host side: log, and the two a preset load tells (counted); the plug-in must cope without the rest.
 int rescans = 0, textRescans = 0, callbacks = 0, flushes = 0, paints = 0, processRequests = 0, presetsLoaded = 0, presetErrors = 0;
+int redraw16Requests = 0, remoteChangedCount = 0;
+std::vector<clap_id> suggestedPages;
+clap_id nextTimerId = 100;
+std::vector<std::pair<clap_id, uint32_t>> registeredTimers;
+std::vector<clap_id> unregisteredTimers;
 const void* hostExtension (const clap_host*, const char* id)
 {
     static const clap_host_log log { [] (const clap_host*, clap_log_severity s, const char* m) { std::printf ("  [plug-in log %d] %s\n", (int) s, m); } };
@@ -47,6 +53,28 @@ const void* hostExtension (const clap_host*, const char* id)
                                            [] (const clap_host*, clap_id, clap_param_clear_flags) {}, [] (const clap_host*) { ++flushes; } };
     static const melodee_screen_host_t screen { [] (const void*, uint32_t) { ++paints; } };
     if (std::strcmp (id, MELODEE_SCREEN_CLAP_HOST) == 0) return &screen;
+    static const sixteen_host_screen_t screen16 { sizeof (sixteen_host_screen_t), SIXTEEN_SCREEN_VERSION,
+                                                  [] (const void*) { ++redraw16Requests; } };
+    if (std::strcmp (id, SIXTEEN_EXT_SCREEN_HOST) == 0) return &screen16;
+    static const clap_host_remote_controls_t remote {
+        [] (const clap_host*) { ++remoteChangedCount; },
+        [] (const clap_host*, clap_id pageId) { suggestedPages.push_back (pageId); },
+    };
+    if (std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS) == 0 || std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS_COMPAT) == 0)
+        return &remote;
+    static const clap_host_timer_support_t timer {
+        [] (const clap_host*, uint32_t periodMs, clap_id* timerId) {
+            if (timerId == nullptr) return false;
+            *timerId = nextTimerId++;
+            registeredTimers.push_back ({ *timerId, periodMs });
+            return true;
+        },
+        [] (const clap_host*, clap_id timerId) {
+            unregisteredTimers.push_back (timerId);
+            return true;
+        },
+    };
+    if (std::strcmp (id, CLAP_EXT_TIMER_SUPPORT) == 0) return &timer;
     static const clap_host_preset_load presetLoad {
         [] (const clap_host*, uint32_t, const char*, const char*, int32_t, const char*) { ++presetErrors; },
         [] (const clap_host*, uint32_t, const char*, const char*) { ++presetsLoaded; },
@@ -91,17 +119,27 @@ struct Events
     void sort() { std::stable_sort (list.begin(), list.end(), [] (const Any& a, const Any& b) { return a.header.time < b.header.time; }); }
 };
 
-// What the plug-in sends back: parameter values it changed itself (the buttons returning to 0).
+// What the plug-in sends back: parameter values and gestures it changed itself.
 struct OutEvents
 {
+    struct StreamEvent { uint16_t type; clap_id id; double value; uint32_t time; };
     std::vector<std::pair<clap_id, double>> values;
     std::vector<uint32_t> times; // each value's frame in its block
+    std::vector<StreamEvent> stream;
     clap_output_events out { this, [] (const clap_output_events* o, const clap_event_header* h) {
+        auto* self = static_cast<OutEvents*> (o->ctx);
         if (h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_PARAM_VALUE)
         {
             const auto* v = reinterpret_cast<const clap_event_param_value*> (h);
-            static_cast<OutEvents*> (o->ctx)->values.push_back ({ v->param_id, v->value });
-            static_cast<OutEvents*> (o->ctx)->times.push_back (h->time);
+            self->values.push_back ({ v->param_id, v->value });
+            self->times.push_back (h->time);
+            self->stream.push_back ({ h->type, v->param_id, v->value, h->time });
+        }
+        else if (h->space_id == CLAP_CORE_EVENT_SPACE_ID
+                 && (h->type == CLAP_EVENT_PARAM_GESTURE_BEGIN || h->type == CLAP_EVENT_PARAM_GESTURE_END))
+        {
+            const auto* g = reinterpret_cast<const clap_event_param_gesture*> (h);
+            self->stream.push_back ({ h->type, g->param_id, 0.0, h->time });
         }
         return true;
     } };
@@ -2899,13 +2937,13 @@ void testRobustness()
 void testSixteenScreen (const std::string& folder)
 {
     Instance a;
-    const auto* ext = static_cast<const sixteen_plugin_screen_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN));
+    const auto* ext = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
     CHECK (ext != nullptr && ext->render != nullptr && ext->knobs != nullptr && ext->touch != nullptr
            && ext->selector_turn != nullptr && ext->selector_push != nullptr);
     if (ext == nullptr)
         return;
     uint32_t ids[6] = {};
-    char tab[SIXTEEN_TAB_NAME_SIZE] = {};
+    char tab[SIXTEEN_SCREEN_V1_TAB_NAME_SIZE] = {};
     auto bank = [&] { CHECK (ext->knobs (a.plugin, ids, tab)); };
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - STEP 01") == 0);
@@ -2916,18 +2954,18 @@ void testSixteenScreen (const std::string& folder)
     CHECK (std::strcmp (tab, "ANVIL - STEP 02") == 0 && ids[0] == a.id ("Pitch 2") && ids[1] == a.id ("Velocity 2"));
     CHECK (ext->selector_turn (a.plugin, -1));
 
-    std::vector<uint32_t> pixels ((size_t) SIXTEEN_SCREEN_WIDTH * SIXTEEN_SCREEN_HEIGHT);
-    sixteen_screen_surface_t surf {};
+    std::vector<uint32_t> pixels ((size_t) SIXTEEN_SCREEN_V1_WIDTH * SIXTEEN_SCREEN_V1_HEIGHT);
+    sixteen_screen_surface_v1_t surf {};
     surf.pixels = pixels.data ();
-    surf.width = SIXTEEN_SCREEN_WIDTH;
-    surf.height = SIXTEEN_SCREEN_HEIGHT;
-    surf.stride = SIXTEEN_SCREEN_WIDTH;
+    surf.width = SIXTEEN_SCREEN_V1_WIDTH;
+    surf.height = SIXTEEN_SCREEN_V1_HEIGHT;
+    surf.stride = SIXTEEN_SCREEN_V1_WIDTH;
     surf.now_ms = 1000;
     auto shot = [&] (const char* name) {
         surf.now_ms += 40;
         CHECK (ext->render (a.plugin, &surf, true));
-        CHECK (writePng ((folder + "/screen-sp16-" + name + ".png").c_str (), pixels.data (), SIXTEEN_SCREEN_WIDTH,
-                         SIXTEEN_SCREEN_HEIGHT, SIXTEEN_SCREEN_WIDTH, 1));
+        CHECK (writePng ((folder + "/screen-sp16-" + name + ".png").c_str (), pixels.data (), SIXTEEN_SCREEN_V1_WIDTH,
+                         SIXTEEN_SCREEN_V1_HEIGHT, SIXTEEN_SCREEN_V1_WIDTH, 1));
     };
     shot ("steps");
     const auto opening = pixels;
@@ -2963,7 +3001,7 @@ void testSixteenScreen (const std::string& folder)
     surf.now_ms += 40;
     CHECK (ext->render (a.plugin, &surf, false));
     const auto beforeTab = pixels;
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 450, 40)); // VCO
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 450, 40)); // VCO
     CHECK (ext->render (a.plugin, &surf, false));
     for (int y = 0; y < 76; ++y)
     {
@@ -2979,51 +3017,51 @@ void testSixteenScreen (const std::string& folder)
     CHECK (std::strcmp (tab, "ANVIL - VCO 1/2") == 0);
     CHECK (ids[0] == a.id ("VCO 1 Freq") && ids[2] == a.id ("VCO 1 Wave") && ids[3] == a.id ("VCO 2 Freq") && ids[5] == a.id ("VCO 2 Wave"));
     shot ("vco");
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 450, 40)); // re-tap flips the bank
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 450, 40)); // re-tap flips the bank
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - VCO 2/2") == 0 && ids[0] == a.id ("VCO Decay") && ids[4] == a.id ("Hard Sync") && ids[5] == CLAP_INVALID_ID);
     shot ("vco-fm");
 
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 522, 40)); // MIX
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 522, 40)); // MIX
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - MIX") == 0 && ids[0] == a.id ("VCO 1 Level") && ids[3] == a.id ("Noise Color"));
     CHECK (ids[4] == CLAP_INVALID_ID && ids[5] == CLAP_INVALID_ID);
     shot ("mix");
 
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 594, 40)); // VCF
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 594, 40)); // VCF
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - VCF") == 0 && ids[0] == a.id ("Cutoff") && ids[5] == a.id ("Noise/VCF Mod"));
     shot ("vcf");
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 666, 40)); // VCA
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 666, 40)); // VCA
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - VCA") == 0 && ids[0] == a.id ("VCA EG") && ids[2] == a.id ("Volume") && ids[5] == a.id ("VCF EG > VCO 2"));
     shot ("vca");
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 738, 40)); // SEQ
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 738, 40)); // SEQ
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - SEQ 1/2") == 0 && ids[0] == a.id ("Clock Div") && ids[5] == a.id ("Ratchet"));
     shot ("seq");
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 738, 40));
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 738, 40));
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - SEQ 2/2") == 0 && ids[0] == a.id ("Quantize") && ids[2] == a.id ("Run") && ids[3] == CLAP_INVALID_ID);
     shot ("seq-notes");
 
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 378, 40)); // back to STEPS
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 378, 40)); // back to STEPS
     // Both encoder group labels sit below the editable velocity lanes.
-    CHECK (! ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 111, 276));
-    CHECK (! ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 280, 276));
+    CHECK (! ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 276));
+    CHECK (! ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 280, 276));
     const int before = processRequests;
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 111, 120)); // step 1 pitch, above the centre line
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 120)); // step 1 pitch, above the centre line
     double pitched = 0;
     CHECK (a.params->get_value (a.plugin, a.id ("Pitch 1"), &pitched) && pitched > 0.4);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_MOVE, 111, 159)); // Pitch lane centre.
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 111, 159)); // Pitch lane centre.
     CHECK (a.params->get_value (a.plugin, a.id ("Pitch 1"), &pitched) && pitched == 0.0);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_UP, 111, 159));
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 111, 159));
     double velocity = 0;
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 111, 221));
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 221));
     CHECK (a.params->get_value (a.plugin, a.id ("Velocity 1"), &velocity) && velocity == 1.0);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_MOVE, 111, 254));
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 111, 254));
     CHECK (a.params->get_value (a.plugin, a.id ("Velocity 1"), &velocity) && velocity == 0.0);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_UP, 111, 254));
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 111, 254));
     CHECK (ext->selector_push (a.plugin));
     CHECK (processRequests > before);
 
@@ -3050,7 +3088,7 @@ void testSixteenScreen (const std::string& folder)
 void testSixteenParameterDrags ()
 {
     Instance a;
-    const auto* ext = static_cast<const sixteen_plugin_screen_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN));
+    const auto* ext = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
     CHECK (ext != nullptr);
     if (! ext) return;
     auto touch = [&](int phase, int x, int y) { return ext->touch (a.plugin, phase, x, y); };
@@ -3060,54 +3098,213 @@ void testSixteenParameterDrags ()
         return result;
     };
     uint32_t ids[6];
-    char title[SIXTEEN_TAB_NAME_SIZE];
+    char title[SIXTEEN_SCREEN_V1_TAB_NAME_SIZE];
     // The 6/5/3-column banks, the 3x2 filter/amplifier and the 2x2 mixer each have different cell widths.
     struct Page { int tabX, count, columns, y; };
     const Page pages[] = {{450, 6, 6, 139}, {450, 5, 5, 239}, {522, 4, 2, 145},
                           {594, 6, 3, 145}, {666, 6, 3, 145}, {738, 6, 6, 139}, {738, 3, 3, 239}};
     for (const auto& page : pages)
     {
-        CHECK (touch (SIXTEEN_TOUCH_DOWN, page.tabX, 45));
+        CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, page.tabX, 45));
         for (int i = 0; i < page.count; ++i)
         {
             const int x = 14 + (2 * (i % page.columns) + 1) * 536 / (2 * page.columns);
             const int y = page.y + (i / page.columns) * 83;
-            CHECK (touch (SIXTEEN_TOUCH_DOWN, x, y));
+            CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, x, y));
             CHECK (ext->knobs (a.plugin, ids, title));
             CHECK (ids[i] != CLAP_INVALID_ID);
-            CHECK (touch (SIXTEEN_TOUCH_MOVE, 779, y));
+            CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 779, y));
             const double high = read (ids[i]);
-            CHECK (touch (SIXTEEN_TOUCH_MOVE, 0, y));
+            CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 0, y));
             CHECK (read (ids[i]) < high);
-            CHECK (touch (SIXTEEN_TOUCH_UP, 0, y));
-            CHECK (! touch (SIXTEEN_TOUCH_MOVE, x, y));
+            CHECK (touch (SIXTEEN_TOUCH_V1_UP, 0, y));
+            CHECK (! touch (SIXTEEN_TOUCH_V1_MOVE, x, y));
         }
     }
 
-    CHECK (touch (SIXTEEN_TOUCH_DOWN, 594, 45)); // VCF
+    CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, 594, 45)); // VCF
     a.setup ({{"Cutoff", 0.5}, {"Resonance", 0.25}});
     const auto cutoff = a.id ("Cutoff"), resonance = a.id ("Resonance");
-    CHECK (touch (SIXTEEN_TOUCH_DOWN, 60, 150));
-    CHECK (touch (SIXTEEN_TOUCH_MOVE, 62, 148));
+    CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, 60, 150));
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 62, 148));
     CHECK (read (cutoff) == 0.5); // Finger jitter on a tap.
-    CHECK (touch (SIXTEEN_TOUCH_MOVE, 60, 118));
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 60, 118));
     CHECK (read (cutoff) == 0.75);
     a.setup ({{"Cutoff", 0.25}}); // A host/encoder edit during the gesture becomes the new starting value.
-    CHECK (touch (SIXTEEN_TOUCH_UP, 250, 102));
+    CHECK (touch (SIXTEEN_TOUCH_V1_UP, 250, 102));
     CHECK (read (cutoff) == 0.375 && read (resonance) == 0.25);
-    CHECK (! touch (SIXTEEN_TOUCH_DOWN, 192, 150)); // Gap between Cutoff and Resonance.
-    CHECK (! touch (SIXTEEN_TOUCH_MOVE, 190, 130));
+    CHECK (! touch (SIXTEEN_TOUCH_V1_DOWN, 192, 150)); // Gap between Cutoff and Resonance.
+    CHECK (! touch (SIXTEEN_TOUCH_V1_MOVE, 190, 130));
 
-    CHECK (touch (SIXTEEN_TOUCH_DOWN, 450, 45)); // Touch an inactive VCO bank and edit in one gesture.
-    touch (SIXTEEN_TOUCH_DOWN, 60, 92); // Select the oscillator bank by its heading.
+    CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, 450, 45)); // Touch an inactive VCO bank and edit in one gesture.
+    touch (SIXTEEN_TOUCH_V1_DOWN, 60, 92); // Select the oscillator bank by its heading.
     CHECK (ext->knobs (a.plugin, ids, title) && ids[0] == a.id ("VCO 1 Freq"));
     a.setup ({{"Hard Sync", 0}});
-    CHECK (touch (SIXTEEN_TOUCH_DOWN, 500, 240));
+    CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, 500, 240));
     CHECK (ext->knobs (a.plugin, ids, title) && ids[4] == a.id ("Hard Sync"));
-    CHECK (touch (SIXTEEN_TOUCH_MOVE, 500, 233) && read (ids[4]) == 0);
-    CHECK (touch (SIXTEEN_TOUCH_MOVE, 500, 228) && read (ids[4]) == 1);
-    CHECK (touch (SIXTEEN_TOUCH_MOVE, 500, 0) && read (ids[4]) == 1);
-    CHECK (touch (SIXTEEN_TOUCH_UP, 500, 12) && read (ids[4]) == 0);
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 233) && read (ids[4]) == 0);
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 228) && read (ids[4]) == 1);
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 0) && read (ids[4]) == 1);
+    CHECK (touch (SIXTEEN_TOUCH_V1_UP, 500, 12) && read (ids[4]) == 0);
+}
+
+// sp16plugins SPEC 0.2: clap.remote-controls (15 pages), org.sixteen.screen/2 dirty rectangles,
+// suggest_page, request_redraw coalescing, optional clap.timer-support, and paired touch gestures.
+void testSixteenScreenV2AndRemoteControls ()
+{
+    Instance a;
+    const auto* remote = static_cast<const clap_plugin_remote_controls_t*> (a.plugin->get_extension (a.plugin, CLAP_EXT_REMOTE_CONTROLS));
+    const auto* remoteCompat = static_cast<const clap_plugin_remote_controls_t*> (a.plugin->get_extension (a.plugin, CLAP_EXT_REMOTE_CONTROLS_COMPAT));
+    const auto* v2 = static_cast<const sixteen_plugin_screen_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN));
+    const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
+    const auto* timer = static_cast<const clap_plugin_timer_support_t*> (a.plugin->get_extension (a.plugin, CLAP_EXT_TIMER_SUPPORT));
+    CHECK (remote != nullptr && remote == remoteCompat);
+    CHECK (v2 != nullptr && v2->struct_size >= sizeof (sixteen_plugin_screen_t) && v2->version == SIXTEEN_SCREEN_VERSION);
+    CHECK (v2 != nullptr && v2->preferred_size != nullptr && v2->on_open != nullptr && v2->on_close != nullptr
+           && v2->render != nullptr && v2->touch != nullptr && v2->selector_turn != nullptr && v2->selector_push != nullptr);
+    CHECK (v1 != nullptr && timer != nullptr && timer->on_timer != nullptr);
+    if (remote == nullptr || v2 == nullptr || v1 == nullptr || timer == nullptr)
+        return;
+
+    // 15 remote-controls pages: 8 step pages (0..7) + 7 panel banks (8..14), slots 6..7 unbound.
+    CHECK (remote->count (a.plugin) == 15);
+    clap_remote_controls_page_t page {};
+    CHECK (! remote->get (a.plugin, 15, &page));
+    for (uint32_t i = 0; i < 15; ++i)
+    {
+        std::memset (&page, 0, sizeof (page));
+        CHECK (remote->get (a.plugin, i, &page));
+        CHECK (page.page_id == i);
+        CHECK (page.param_ids[6] == CLAP_INVALID_ID && page.param_ids[7] == CLAP_INVALID_ID);
+        if (i < 8)
+        {
+            char expected[32];
+            std::snprintf (expected, sizeof (expected), "STEP %02u", i + 1);
+            CHECK (std::strcmp (page.page_name, expected) == 0);
+            CHECK (page.param_ids[0] == a.id ("Pitch " + std::to_string (i + 1)));
+            CHECK (page.param_ids[1] == a.id ("Velocity " + std::to_string (i + 1)));
+            CHECK (page.param_ids[2] == a.id ("Cutoff") && page.param_ids[5] == a.id ("VCA Decay"));
+        }
+    }
+    const char* bankNames[7] = { "VCO 1/2", "VCO 2/2", "MIX", "VCF", "VCA", "SEQ 1/2", "SEQ 2/2" };
+    for (uint32_t b = 0; b < 7; ++b)
+    {
+        CHECK (remote->get (a.plugin, 8 + b, &page));
+        CHECK (std::strcmp (page.page_name, bankNames[b]) == 0);
+    }
+
+    uint16_t prefW = 0, prefH = 0;
+    CHECK (v2->preferred_size (a.plugin, &prefW, &prefH) && prefW == SIXTEEN_SCREEN_DEFAULT_WIDTH && prefH == SIXTEEN_SCREEN_DEFAULT_HEIGHT);
+
+    // on_open registers a 40 ms timer; timer callback requests redraw and coalesces repeats until render().
+    const size_t timersBefore = registeredTimers.size ();
+    const size_t unregBefore = unregisteredTimers.size ();
+    v2->on_open (a.plugin, prefW, prefH);
+    CHECK (registeredTimers.size () == timersBefore + 1 && registeredTimers.back ().second == 40);
+    const clap_id tid = registeredTimers.back ().first;
+
+    const int redrawsBefore = redraw16Requests;
+    timer->on_timer (a.plugin, tid);
+    timer->on_timer (a.plugin, tid);
+    CHECK (redraw16Requests == redrawsBefore + 1);
+
+    // Dirty rectangles: full paint returns {0,0,780,285}; idle returns 0; masthead tick only touches y < 76.
+    std::vector<uint32_t> pixels ((size_t) prefW * prefH, 0u);
+    sixteen_screen_surface_t surf {};
+    surf.struct_size = sizeof (surf);
+    surf.version = SIXTEEN_SCREEN_VERSION;
+    surf.pixels = pixels.data ();
+    surf.width = prefW;
+    surf.height = prefH;
+    surf.stride = prefW;
+    surf.now_ms = 2000;
+
+    auto outsideDirtyChanged = [&] (const std::vector<uint32_t>& prev, const sixteen_screen_rect_t* rects, uint32_t count) {
+        for (int y = 0; y < prefH; ++y)
+            for (int x = 0; x < prefW; ++x)
+            {
+                if (pixels[(size_t) y * prefW + (size_t) x] == prev[(size_t) y * prefW + (size_t) x])
+                    continue;
+                bool covered = false;
+                for (uint32_t i = 0; i < count; ++i)
+                    if (x >= rects[i].x && x < rects[i].x + rects[i].width && y >= rects[i].y && y < rects[i].y + rects[i].height)
+                        covered = true;
+                if (! covered)
+                    return true;
+            }
+        return false;
+    };
+
+    sixteen_screen_rect_t rects[4] = {};
+    uint32_t n = v2->render (a.plugin, &surf, true, rects, 4);
+    CHECK (n == 1 && rects[0].x == 0 && rects[0].y == 0 && rects[0].width == prefW && rects[0].height == prefH);
+    // After render(), another timer tick can request_redraw again.
+    timer->on_timer (a.plugin, tid);
+    CHECK (redraw16Requests == redrawsBefore + 2);
+
+    // Unchanged frame returns 0 dirty rects.
+    CHECK (v2->render (a.plugin, &surf, false, rects, 4) == 0);
+
+    // Advance 40 ms: only the masthead band (y = 0..76) reports dirty, and zero pixels outside it change.
+    auto prev = pixels;
+    surf.now_ms += 40;
+    n = v2->render (a.plugin, &surf, false, rects, 4);
+    CHECK (n == 1 && rects[0].x == 0 && rects[0].y == 0 && rects[0].width == prefW && rects[0].height <= 77);
+    CHECK (! outsideDirtyChanged (prev, rects, n));
+
+    // Page navigation fires hostRemote->suggest_page with matching remote-controls page ids.
+    suggestedPages.clear ();
+    prev = pixels;
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 450, 40)); // VCO 1/2 (page 8)
+    CHECK (suggestedPages.size () == 1 && suggestedPages.back () == 8);
+    n = v2->render (a.plugin, &surf, false, rects, 4);
+    CHECK (n >= 1 && ! outsideDirtyChanged (prev, rects, n));
+
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 450, 40)); // VCO 2/2 (page 9)
+    CHECK (suggestedPages.size () == 2 && suggestedPages.back () == 9);
+
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 378, 40)); // back to STEPS (page 0)
+    CHECK (suggestedPages.size () == 3 && suggestedPages.back () == 0);
+    CHECK (v2->selector_turn (a.plugin, 1)); // STEP 02 (page 1)
+    CHECK (suggestedPages.size () == 4 && suggestedPages.back () == 1);
+
+    // Paired touch-drag gestures: DOWN, MOVE, UP on VCF Cutoff emits BEGIN, VALUE, END in order.
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 594, 45)); // VCF (page 11)
+    CHECK (suggestedPages.back () == 11);
+    a.setup ({ { "Cutoff", 0.5 } });
+    // Drain any prior output events via flush.
+    Events emptyIn;
+    OutEvents drain;
+    a.params->flush (a.plugin, &emptyIn.in, &drain.out);
+
+    const clap_id cutoff = a.id ("Cutoff");
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 60, 150));
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, 60, 118));
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_UP, 60, 118));
+    OutEvents dragOut;
+    a.params->flush (a.plugin, &emptyIn.in, &dragOut.out);
+    CHECK (dragOut.stream.size () == 3);
+    if (dragOut.stream.size () == 3)
+    {
+        CHECK (dragOut.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && dragOut.stream[0].id == cutoff);
+        CHECK (dragOut.stream[1].type == CLAP_EVENT_PARAM_VALUE && dragOut.stream[1].id == cutoff && dragOut.stream[1].value > 0.5);
+        CHECK (dragOut.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && dragOut.stream[2].id == cutoff);
+    }
+
+    // Closing the screen mid-drag emits GESTURE_END and unregisters the timer.
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 60, 150));
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, 60, 130));
+    v2->on_close (a.plugin);
+    CHECK (unregisteredTimers.size () == unregBefore + 1 && unregisteredTimers.back () == tid);
+    OutEvents closeOut;
+    a.params->flush (a.plugin, &emptyIn.in, &closeOut.out);
+    CHECK (closeOut.stream.size () == 3);
+    if (closeOut.stream.size () == 3)
+    {
+        CHECK (closeOut.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && closeOut.stream[0].id == cutoff);
+        CHECK (closeOut.stream[1].type == CLAP_EVENT_PARAM_VALUE && closeOut.stream[1].id == cutoff);
+        CHECK (closeOut.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && closeOut.stream[2].id == cutoff);
+    }
 }
 
 int main (int argc, char** argv)
@@ -3155,6 +3352,7 @@ int main (int argc, char** argv)
     testScreen (argv[2]);
     testSixteenScreen (argv[2]);
     testSixteenParameterDrags ();
+    testSixteenScreenV2AndRemoteControls ();
     testPads();
     testDrumMap (argv[1]);
     testChokes();

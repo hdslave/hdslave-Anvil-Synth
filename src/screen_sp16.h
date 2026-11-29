@@ -1,12 +1,15 @@
 #pragma once
 
-// Body screen for a host that asks for org.sixteen.screen/1 (sixteen_screen.h): 780 x 285, six parameter
-// ids for the host's own encoders. The MPC page (screen.h, three knobs) is a separate object and is not used here.
-// The title advances on the host UI clock across all tabs, including while transport is stopped.
+// Body screen for sp16plugins hosts: org.sixteen.screen/2 (with dirty rectangles and clap.remote-controls) and
+// org.sixteen.screen/1 (fixed 780 x 285 with knobs()). The MPC page (screen.h, three knobs) is a separate object and
+// is not used here.
 
 #include "screen.h"
-#include "sixteen_screen.h"
 #include "ui/sp16_canvas.h"
+
+#include <clap/ext/remote-controls.h>
+#include <sixteen/screen-v1.h>
+#include <sixteen/screen.h>
 
 #include <algorithm>
 #include <array>
@@ -22,8 +25,9 @@ class ScreenSp16
     using Ink = hdui::Ink;
 
 public:
-    static constexpr int width = SIXTEEN_SCREEN_WIDTH;
-    static constexpr int height = SIXTEEN_SCREEN_HEIGHT;
+    static constexpr int width = SIXTEEN_SCREEN_DEFAULT_WIDTH;
+    static constexpr int height = SIXTEEN_SCREEN_DEFAULT_HEIGHT;
+    static constexpr uint32_t remotePageCount = 15; // 8 step pages (0..7) + 7 synth/seq banks (8..14)
     // Tab row. The tests press these centres: STEPS (378, 40), VCO (450, 40), MIX (522, 40).
     static constexpr int tabX = 344, tabY = 30, tabW = 68, tabH = 38, tabPitch = 72;
     static constexpr int laneLeft = 68, laneW = 87;
@@ -32,7 +36,79 @@ public:
 
     ScreenSp16 (const std::atomic<float>* values, const StepState& state) : values (values), state (state) {}
 
-    bool knobs (uint32_t ids[6], char tabName[SIXTEEN_TAB_NAME_SIZE]) const
+    void open ()
+    {
+        painted = false;
+        drag = Drag::None;
+        dragId = hdui::noParam;
+    }
+
+    // Ends any in-progress touch drag (SPEC 9.7: no TOUCH_UP arrives after on_close). Returns its parameter id or noParam.
+    uint32_t close ()
+    {
+        const uint32_t ended = drag != Drag::None ? dragId : hdui::noParam;
+        drag = Drag::None;
+        dragId = hdui::noParam;
+        painted = false;
+        return ended;
+    }
+
+    uint32_t draggingParam () const { return drag != Drag::None ? dragId : hdui::noParam; }
+
+    uint32_t currentPageId () const
+    {
+        switch (tab)
+        {
+            case Steps: return (uint32_t) picked;
+            case Vco:   return 8u + (uint32_t) bankVco;
+            case Mix:   return 10u;
+            case Vcf:   return 11u;
+            case Vca:   return 12u;
+            case Seq:   return 13u + (uint32_t) bankSeq;
+            default:    return 0u;
+        }
+    }
+
+    static bool remotePage (uint32_t index, clap_remote_controls_page_t* out)
+    {
+        if (index >= remotePageCount || out == nullptr)
+            return false;
+        *out = {};
+        out->page_id = index;
+        for (uint32_t k = 0; k < CLAP_REMOTE_CONTROLS_COUNT; ++k)
+            out->param_ids[k] = CLAP_INVALID_ID;
+        if (index < 8)
+        {
+            std::snprintf (out->section_name, sizeof (out->section_name), "Steps");
+            std::snprintf (out->page_name, sizeof (out->page_name), "STEP 0%u", index + 1);
+            out->param_ids[0] = ParamId::pitch1 + index;
+            out->param_ids[1] = ParamId::velocity1 + index;
+            out->param_ids[2] = ParamId::cutoff;
+            out->param_ids[3] = ParamId::resonance;
+            out->param_ids[4] = ParamId::vcfDecay;
+            out->param_ids[5] = ParamId::vcaDecay;
+            return true;
+        }
+        struct Entry { int tab; int bank; const char* section; const char* name; };
+        static constexpr Entry kPages[7] = {
+            { Vco, 0, "Synth", "VCO 1/2" },
+            { Vco, 1, "Synth", "VCO 2/2" },
+            { Mix, 0, "Synth", "MIX" },
+            { Vcf, 0, "Synth", "VCF" },
+            { Vca, 0, "Synth", "VCA" },
+            { Seq, 0, "Seq",   "SEQ 1/2" },
+            { Seq, 1, "Seq",   "SEQ 2/2" },
+        };
+        const auto& e = kPages[index - 8];
+        std::snprintf (out->section_name, sizeof (out->section_name), "%s", e.section);
+        std::snprintf (out->page_name, sizeof (out->page_name), "%s", e.name);
+        const auto& bank = banks[e.tab][e.bank];
+        for (uint32_t k = 0; k < 6; ++k)
+            out->param_ids[k] = bank.ids[k] == hdui::noParam ? CLAP_INVALID_ID : bank.ids[k];
+        return true;
+    }
+
+    bool knobs (uint32_t ids[6], char tabName[SIXTEEN_SCREEN_V1_TAB_NAME_SIZE]) const
     {
         if (tab == Steps)
         {
@@ -42,7 +118,7 @@ public:
             ids[3] = ParamId::resonance;
             ids[4] = ParamId::vcfDecay;
             ids[5] = ParamId::vcaDecay;
-            std::snprintf (tabName, SIXTEEN_TAB_NAME_SIZE, "ANVIL - STEP 0%c", '1' + picked);
+            std::snprintf (tabName, SIXTEEN_SCREEN_V1_TAB_NAME_SIZE, "ANVIL - STEP 0%c", '1' + picked);
         }
         else
         {
@@ -50,9 +126,9 @@ public:
             const auto& bank = banks[tab][which];
             std::copy_n (bank.ids, 6, ids);
             if (twoBanks ())
-                std::snprintf (tabName, SIXTEEN_TAB_NAME_SIZE, "ANVIL - %s %d/2", tabNames[tab], which + 1);
+                std::snprintf (tabName, SIXTEEN_SCREEN_V1_TAB_NAME_SIZE, "ANVIL - %s %d/2", tabNames[tab], which + 1);
             else
-                std::snprintf (tabName, SIXTEEN_TAB_NAME_SIZE, "ANVIL - %s", tabNames[tab]);
+                std::snprintf (tabName, SIXTEEN_SCREEN_V1_TAB_NAME_SIZE, "ANVIL - %s", tabNames[tab]);
         }
         return true;
     }
@@ -174,8 +250,21 @@ public:
 
     bool paint (uint32_t* pixels, int stride, uint32_t now, bool force)
     {
-        if (pixels == nullptr || stride < width)
-            return false;
+        sixteen_screen_rect_t dirty[1];
+        return paintV2 (pixels, width, height, stride, now, force, dirty, 1) > 0;
+    }
+
+    uint32_t paintV2 (uint32_t* pixels, int w, int h, int stride, uint32_t now, bool force,
+                      sixteen_screen_rect_t* dirty, uint32_t maxDirty)
+    {
+        if (pixels == nullptr || w <= 0 || h <= 0 || stride < w)
+            return 0;
+        if (maxDirty == 0 || dirty == nullptr)
+        {
+            if (force)
+                painted = false;
+            return 0;
+        }
         step = std::clamp (state.step.load (std::memory_order_relaxed), 0, 7);
         running = state.running.load (std::memory_order_relaxed);
         if (! painted)
@@ -196,22 +285,38 @@ public:
         if (flashFrames > 0)
             --flashFrames;
 
-        const bool drawMast = force || ! painted || pose != lastPose || glint != lastGlint;
+        const bool full = force || ! painted;
+        const int lenNow = length ();
+        const bool runParamNow = value (ParamId::run) >= 0.5f;
+        const bool drawMast = full || pose != lastPose || glint != lastGlint;
+        const bool drawHeader = full || tab != shownTab || picked != shownPicked || bankVco != shownVco
+                                || bankSeq != shownSeq || step != shownStep || running != shownRunning
+                                || lenNow != shownLength || runParamNow != shownRunParam;
         const uint32_t held = drag == Drag::Parameter ? dragId : hdui::noParam;
-        const bool drawPage = held != shownHeld || force || ! painted || moved || step != shownStep || running != shownRunning || tab != shownTab
-                              || bankVco != shownVco || bankSeq != shownSeq || picked != shownPicked || flashWas > 0;
-        if (! drawMast && ! drawPage)
-            return false;
+        const bool drawPage = full || held != shownHeld || moved || step != shownStep || running != shownRunning
+                              || tab != shownTab || bankVco != shownVco || bankSeq != shownSeq
+                              || picked != shownPicked || flashWas > 0;
+        if (! drawMast && ! drawHeader && ! drawPage)
+            return 0;
 
         if (drawMast)
             composeMast (pose, glint);
-        Canvas canvas {pixels, width, height, stride};
-        paintMast (canvas);
-        chrome (canvas);
+        Canvas canvas {pixels, w, h, stride};
+        const bool paintTop = drawMast || drawHeader;
+        if (full)
+            canvas.box (0, 0, w, h, sp16::base);
+        if (paintTop)
+        {
+            paintMast (canvas);
+            chrome (canvas);
+        }
         if (drawPage)
         {
-            canvas.box (0, mastHeight + 1, width, height - mastHeight - 1, sp16::base);
-            body (canvas);
+            if (h > mastHeight + 1)
+            {
+                canvas.box (0, mastHeight + 1, w, h - mastHeight - 1, sp16::base);
+                body (canvas);
+            }
             shownHeld = held;
             shownStep = step;
             shownRunning = running;
@@ -219,11 +324,30 @@ public:
             shownVco = bankVco;
             shownSeq = bankSeq;
             shownPicked = picked;
+            shownLength = lenNow;
+            shownRunParam = runParamNow;
         }
         lastPose = pose;
         lastGlint = glint;
         painted = true;
-        return true;
+
+        if (full || (paintTop && drawPage))
+        {
+            dirty[0] = { 0, 0, (uint16_t) w, (uint16_t) h };
+            return 1;
+        }
+        if (paintTop)
+        {
+            const int topH = std::min (h, mastHeight + 1);
+            dirty[0] = { 0, 0, (uint16_t) w, (uint16_t) topH };
+            return 1;
+        }
+        if (h > mastHeight + 1)
+        {
+            dirty[0] = { 0, (int16_t) (mastHeight + 1), (uint16_t) w, (uint16_t) (h - mastHeight - 1) };
+            return 1;
+        }
+        return 0;
     }
 
 private:
@@ -252,8 +376,8 @@ private:
     int flashBtn = 0, flashFrames = 0;
     uint32_t motionStart = 0;
     int lastPose = -1, lastGlint = -2;
-    int shownStep = -1, shownTab = -1, shownVco = -1, shownSeq = -1, shownPicked = -1;
-    bool shownRunning = false;
+    int shownStep = -1, shownTab = -1, shownVco = -1, shownSeq = -1, shownPicked = -1, shownLength = -1;
+    bool shownRunning = false, shownRunParam = false;
 
     float value (uint32_t id) const
     {
@@ -467,13 +591,15 @@ private:
             }
             return samples;
         }();
-        for (int y = 0; y < mastHeight; ++y)
+        const int maxY = std::min (mastHeight, c.h);
+        const int maxX = std::min (width, c.w);
+        for (int y = 0; y < maxY; ++y)
         {
             const int sy = y * (artHeight - 1) * 256 / (mastHeight - 1);
             const Ink* upper = mastArt[sy >> 8];
             const Ink* lower = mastArt[std::min ((sy >> 8) + 1, artHeight - 1)];
             Ink* row = c.px + y * c.stride;
-            for (int x = 0; x < width; ++x)
+            for (int x = 0; x < maxX; ++x)
             {
                 const auto [sx, fade] = xMap[x];
                 const int left = sx >> 8, right = std::min (left + 1, artWidth + titleInset - 1);
@@ -737,7 +863,7 @@ private:
 
         // The footer spans the host's six encoder columns, independently of the eight step lanes.
         auto group = [&](int first, int end, const char* label, Ink accent) {
-            constexpr int column = width / SIXTEEN_KNOB_COUNT;
+            constexpr int column = width / SIXTEEN_SCREEN_V1_KNOB_COUNT;
             constexpr int y = stepGridBottom + 2;
             const int left = first * column + 7, right = end * column - 8;
             c.box (left, y + 2, 3, 5, accent);
@@ -746,7 +872,7 @@ private:
             c.box (line, y + 4, right - line, 1, rule);
         };
         group (0, 2, "SEQ", lilac);
-        group (2, SIXTEEN_KNOB_COUNT, "PATCH", lime);
+        group (2, SIXTEEN_SCREEN_V1_KNOB_COUNT, "PATCH", lime);
     }
 
     static void button (Canvas& c, int x, int w, const char* label, bool lit)

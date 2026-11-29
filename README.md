@@ -17,7 +17,7 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). The SP-16 build is [below](#freesp16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.10.0). It follows the front panel and normalled signal flow of the Moog DFAM and the Behringer Edge — dual VCOs with linear FM, hard sync, white/pink noise, overdriving mixer, and a 4-pole LP/HP ladder filter — without the patch bay, plus one new modulation control: **VCO EG > FM 1-2 Amt**.
+Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.0). It follows the front panel and normalled signal flow of the Moog DFAM and the Behringer Edge — dual VCOs with linear FM, hard sync, white/pink noise, overdriving mixer, and a 4-pole LP/HP ladder filter — without the patch bay, plus one new modulation control: **VCO EG > FM 1-2 Amt**.
 
 The custom screen uses `melodee.screen/1` on Melodee 0.7 and hdslaveOS based on it. Open Edit on the plug-in track or select PANEL on Stage.
 
@@ -45,8 +45,9 @@ On the MPC it draws its own page on the screen (see [The screen](#the-screen)). 
 steps; with Run off they play notes (see [The pads](#the-pads-midi-notes)).
 
 Anvil 0.8.0 has run on the MPC: on 2026-11-28 its owner made the HYPNOTIK patch with it under hdslaveOS
-0.10.0-hdslave.1 and saved it there. 0.10.0 has been tested in hdslaveOS's own CLAP host code (`clap_check`) and this
-repository's tests, not yet on the MPC. Nobody has reported trying the drum map and the pad banks (0.7.0) there.
+0.10.0-hdslave.1 and saved it there. 0.10.0 was tested in hdslaveOS's own CLAP host code (`clap_check`); 0.11.0 has
+been tested in this repository's host tests (including ASan/UBSan) and `sp16plugins-check`, not yet on either
+instrument. Nobody has reported trying the drum map and the pad banks (0.7.0) on the MPC.
 
 0.6.2 hardens what a host can send — a missing or non-finite tempo reads as 120 and a sample rate that is no rate
 as 48 kHz, a Play landing mid-step the same at every block size, a state or preset settling at once instead of
@@ -88,13 +89,19 @@ opens on HYPNOTIK. As in 0.9.0, a project saved on a removed preset keeps its so
 Steps plays it as before but shows no preset picked until Swing Line is picked again. In its A-to-Z list HYPNOTIK is
 now sixth, and a program number past a removed, renamed or new preset picks another preset than it did in 0.9.0.
 
+0.11.0 brings the SP-16 build up to `sp16plugins` 0.2: `org.sixteen.screen/2` with dirty rectangles and coalesced
+`request_redraw` (while keeping `org.sixteen.screen/1` for older hosts), `clap.remote-controls` with 15 pages and
+`suggest_page` on tab, bank or step changes, optional `clap.timer-support` (40 ms) to drive the animated masthead, and
+paired `GESTURE_BEGIN` / `PARAM_VALUE` / `GESTURE_END` output events for touch drags on the SP-16 screen. The engine,
+presets, parameters, saved state and MPC page are untouched (every fingerprint hash holds).
+
 ## freesp16
 
-A 32-bit ARM build for [freesp16](https://freesp16.github.io/) on the SP-16. freesp16 keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them and names the six parameters for the lit tab (`org.sixteen.screen/1`). STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
+A 32-bit ARM build for [freesp16](https://freesp16.github.io/) and [hdslaveOS-16](https://github.com/hdslave/hdslaveOS-16) on the SP-16. The host keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them through `org.sixteen.screen/2` (with dirty rectangles, `request_redraw` and optional `clap.timer-support`) and exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page`, keeping `org.sixteen.screen/1` beside it for v1 hosts. STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
 
-The download is `hdslave-Anvil-freesp16-0.9.0.zip` in [release 0.9.0](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.9.0). Unzip it at the root of the USB stick the app starts from. `Anvil.clap` then sits in `Plugins/`, the plug-in folder every app on the stick shares (builds made before 2026-11-28 read `freesp16-data/freesp16/Plugins/` instead). On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
+The download is `hdslave-Anvil-freesp16-0.11.0.zip` in [release 0.11.0](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.11.0). Unzip it at the root of the USB stick the app starts from. `Anvil.clap` then sits in `Plugins/`, the plug-in folder every app on the stick shares (builds made before 2026-11-28 read `freesp16-data/freesp16/Plugins/` instead). On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
 
-The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. The host tests pass on it under qemu-arm (0.10.0: 735,125 checks, `make sp16-test`), and the MPC build's fingerprint did not move. 0.6.4 was loaded on a unit on 2026-11-23 and it worked. 0.7.1, with the refreshed editor and the engine of 0.6.5 to 0.7.0, has not been run on a unit yet.
+The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. The host tests pass on it under qemu-arm (0.11.0: 735,260 checks, `make sp16-test`), `sp16plugins-check --unit` passes (0 failed, 1 warning for the legacy `Trigger` and `Advance` momentary parameters), and the MPC build's fingerprint did not move. 0.6.4 was loaded on a unit on 2026-11-23 and it worked; 0.11.0 has not been run on a unit yet.
 
 The SP-16 editor marks the selected step in violet and the playing step in lime. On STEPS, **SEQ** marks the selected step’s pitch and velocity on knobs 1–2. **PATCH** marks cutoff, resonance, filter decay and amp decay on knobs 3–6 for the whole patch. Drag a parameter card up or right to increase its value, or down or left to decrease it. Touching a card on VCO or SEQ also selects its encoder bank. The six hardware knobs can continue the edit from the displayed values.
 
@@ -266,11 +273,11 @@ In hdslaveOS (hdslave's Melodee fork), Anvil draws its own page in place of the 
   Velocity, K3 the Cutoff.
 - **VCO, MIX, VCF, VCA, PATCH, SEQ**: the panel's knobs by section, the steps beside them.
 
-A host that asks for `org.sixteen.screen/1` gets a different page, 780×285, and names six parameters for its own
-encoders. STEPS puts the picked step's Pitch and Velocity on K1 and K2, then Cutoff, Resonance, VCF Decay and VCA
-Decay. VCO and SEQ each have two banks (tap the tab again, or the other bank). Trigger and Advance are buttons on
-the STEPS page, not knobs. The wheel moves the picked step; Push plays it. The MPC page above is what hdslaveOS
-asks for. Any other host asks for neither.
+A host that asks for `org.sixteen.screen/2` (or `org.sixteen.screen/1` on older hosts) gets a different page, 780×285,
+and six parameters per bank via `clap.remote-controls` (or v1's `knobs` callback). STEPS puts the picked step's Pitch
+and Velocity on K1 and K2, then Cutoff, Resonance, VCF Decay and VCA Decay. VCO and SEQ each have two banks (tap the tab
+again, or the other bank). Trigger and Advance are buttons on the STEPS page, not knobs. The wheel moves the picked
+step; Push plays it. The MPC page above is what hdslaveOS asks for. Any other host asks for neither.
 
 On a list the controls are hdslave Machine's: the wheel moves a row; Push edits it (the wheel then changes it: a
 choice a step, a knob 1/128, 1/1024 with Shift; Push again leaves), or presses a button (Trigger, Advance); Minus /
@@ -424,4 +431,5 @@ newer (the MPC has 2.39).
 - The screen's type: Departure Mono, copyright 2022–2024 Helena Zhang, SIL Open Font License 1.1
   (`licenses/OFL-departure-mono.txt`); its glyphs are rasterized into `src/ui/font.h`.
 - The screen extension's header, `src/melodee_screen.h`, is Melodee's (`melodee.screen/1`), MIT.
+- The SP-16 screen extension headers (`third_party/sp16plugins/sixteen/screen.h` and `screen-v1.h`) are from `sp16plugins`, MIT (`licenses/MIT-freesp16-sdk.txt`).
 - CLAP headers: MIT license, `third_party/clap/LICENSE`.
