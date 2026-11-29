@@ -16,7 +16,9 @@ std::vector<Scenario> scenarios()
 {
     std::vector<Scenario> list;
     // A scenario on a preset that 0.9.0 took out (Default, Kick, Ratchet Snare, Random Zap, Ping-Pong Toms; below, Gut
-    // Wobble, Churn Bass, Rust Scream, FM Pluck Bass, FM Kick, FM Clang) plays it from tests/retired_presets.h (render()).
+    // Wobble, Churn Bass, Rust Scream, FM Pluck Bass, FM Kick, FM Clang) or 0.10.0 did (Noise Hat, Pad Kit; below, Sync
+    // Snarl, Stutter Growl, FM Toms, FM Pad Kit) plays it from tests/retired_presets.h (render()). acid-steps is Swing
+    // Line's key.
     for (const char* key : { "default", "kick", "fm-perc", "sync-bass", "noise-hat", "acid-steps", "ratchet-snare", "random-zap", "ping-pong-toms", "pad-kit" })
     {
         Scenario s;
@@ -185,6 +187,14 @@ std::vector<Scenario> scenarios()
     opened.name = "opened";
     opened.opened = true;
     list.push_back (opened);
+    // 0.10.0: the owner's four patches from the MPC.
+    for (const char* key : { "digits", "gel", "snapperz", "woodblock" })
+    {
+        Scenario s;
+        s.name = std::string ("preset-") + key;
+        s.preset = key;
+        list.push_back (s);
+    }
     return list;
 }
 } // namespace

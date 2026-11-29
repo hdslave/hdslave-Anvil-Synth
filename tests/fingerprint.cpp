@@ -71,9 +71,9 @@ uint64_t render (const Scenario& s)
         ids[info.name] = info.id;
     }
     // Every scenario but an `opened` one starts from a preset: its own, or Default, the parameters' defaults, which a
-    // new Anvil opened on before 0.9.0 (so every older scenario hears what it heard then). Default and the other ten
-    // presets 0.9.0 took out (tests/retired_presets.h) are loaded as a state of the values they set, which sets exactly
-    // what the preset did: their scenarios keep their names and their hashes.
+    // new Anvil opened on before 0.9.0 (so every older scenario hears what it heard then). Default and the other
+    // presets 0.9.0 and 0.10.0 took out (tests/retired_presets.h) are loaded as a state of the values they set, which
+    // sets exactly what the preset did: their scenarios keep their names and their hashes.
     const std::string preset = s.opened ? std::string() : s.preset.empty() ? std::string ("default") : s.preset;
     if (const RetiredPreset* retired = preset.empty() ? nullptr : findRetired (preset))
     {

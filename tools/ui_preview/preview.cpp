@@ -65,11 +65,11 @@ struct Rig
 
 struct State { const char* name; const char* patch; int group, row; };
 constexpr State states[] = {
-    { "playing", "fm-perc", 0, 0 }, { "six-steps", "fm-toms", 0, 0 },
-    { "vco", "fm-perc", 1, 1 }, { "mix", "noise-hat", 2, 1 }, { "vcf", "noise-hat", 3, 0 },
-    { "vca", "sync-bass", 4, 1 }, { "patch", "growl-morph", 5, 0 }, { "seq", "fm-toms", 6, 2 },
-    { "shift", "fm-perc", 0, 0 }, { "pickup", "acid-steps", 0, 0 }, { "stopped", "pad-kit", 0, 0 },
-    { "buttons", "stutter-growl", 6, 9 }
+    { "playing", "fm-perc", 0, 0 }, { "six-steps", "acid-steps", 0, 0 },
+    { "vco", "fm-perc", 1, 1 }, { "mix", "metal-hats", 2, 1 }, { "vcf", "metal-hats", 3, 0 },
+    { "vca", "sync-bass", 4, 1 }, { "patch", "growl-morph", 5, 0 }, { "seq", "acid-steps", 6, 2 },
+    { "shift", "fm-perc", 0, 0 }, { "pickup", "acid-steps", 0, 0 }, { "stopped", "glass-bells", 0, 0 },
+    { "buttons", "ratio-steps", 6, 9 }
 };
 
 void configure (Rig& r, const State& s)
@@ -77,6 +77,7 @@ void configure (Rig& r, const State& s)
     for (int i = 0; i < s.group; ++i) r.keyEvent (Key::nudge, 1);
     if (s.row) r.keyEvent (Key::wheel, s.row);
     if (s.group == 1) r.keyEvent (Key::push);
+    if (!std::strcmp (s.name, "six-steps")) r.values[paramIndex (ParamId::length)] = 6; // Swing Line cut to six
     if (!std::strcmp (s.name, "shift")) r.h.shift = true;
     if (!std::strcmp (s.name, "pickup")) { r.h.pot[1] = 14; r.h.engaged[1] = false; }
     if (!std::strcmp (s.name, "stopped"))

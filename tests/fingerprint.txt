@@ -78,3 +78,7 @@ preset-metal-hats 750d23d35606b8ad
 preset-fm-pad-kit 4f827083ff673d29
 preset-hypnotik 2d81a334d65c0a59
 opened 2d81a334d65c0a59
+preset-digits 8942657806e79e65
+preset-gel 58ef3da6dacb1201
+preset-snapperz 310b62be006112e9
+preset-woodblock 4c6f1bf7b9f242a5

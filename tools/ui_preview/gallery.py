@@ -7,10 +7,10 @@ out = root/'assets/previews'
 frames = root/'build/ui-preview/frames'
 chrome = Image.open(out/'melodee/1.png').convert('RGB').crop((0,0,320,22))
 face = str(root/'assets/fonts/DepartureMono-Regular.otf')
-labels = [('playing','FM Perc / playing'), ('six-steps','Ping-Pong Toms / six steps'),
-          ('vco','VCO / editing FM'), ('mix','Mix / Noise Hat'), ('vcf','VCF / high pass'),
-          ('vca','VCA / slow attack'), ('patch','Patch / Random Zap'), ('seq','Seq / swing'),
-          ('shift','Shift controls'), ('pickup','K2 awaiting pickup'), ('stopped','Stopped / Pad Kit'),
+labels = [('playing','FM Perc / playing'), ('six-steps','Swing Line / six steps'),
+          ('vco','VCO / editing FM'), ('mix','Mix / Metal Hats'), ('vcf','VCF / high pass'),
+          ('vca','VCA / slow attack'), ('patch','Patch / Growl Morph'), ('seq','Seq / swing'),
+          ('shift','Shift controls'), ('pickup','K2 awaiting pickup'), ('stopped','Stopped / Glass Bells'),
           ('buttons','Seq / trigger')]
 
 

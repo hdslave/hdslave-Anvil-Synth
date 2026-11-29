@@ -10,6 +10,11 @@
 // never used again (tests/retired_presets.h keeps their values for the fingerprint); Growl Morph and Tidal Morph are
 // new patches under their old names and keys. The parameters' own defaults stay as they were: every preset fills the
 // values it leaves out from them, and a state from an older version gets them for what it lacks.
+//
+// 0.10.0, the owner's choices (2026-11-28): six more are gone (Noise Hat, Sync Snarl, FM Toms, Pad Kit, Stutter Growl,
+// FM Pad Kit; their keys refused and never used again, their values in tests/retired_presets.h), Acid Steps is now
+// called Swing Line, under its old key (a host that kept the key still loads it), and four of the owner's patches from
+// the MPC join the end of the list: DIGITS, Gel, Snapperz, Woodblock.
 #pragma once
 
 #include "params.h"
@@ -66,28 +71,15 @@ constexpr PresetValue syncBass[] = {
     { cutoff, 0.4f }, { resonance, 0.55f }, { vcfEgAmt, 0.5f }, { vcaEg, 1.0f }, { vcaDecay, 0.5f }, { clockDiv, 5.0f },
     { pitch1, 0.0f }, { pitch3, 0.5f }, { pitch5, -0.4f }, { pitch8, 0.25f },
 };
-constexpr PresetValue noiseHat[] = {
-    { vco1Level, 0.0f }, { vco2Level, 0.0f }, { noiseLevel, 1.0f }, { vcfMode, 1.0f }, { cutoff, 0.75f }, { resonance, 0.3f },
-    { vcaDecay, 0.15f }, { clockDiv, 5.0f }, { velocity2, 0.4f }, { velocity4, 0.4f }, { velocity6, 0.4f }, { velocity8, 0.4f },
-};
 // 0.5: patches for what 0.3 to 0.5 added.
-// A bassline in a key: Minor Pent from the VCOs' pitch, 7 steps swung, the cutoff following each step's pitch and
-// velocity.
+// Swing Line (Acid Steps until 0.10.0, renamed at the owner's word; its key is still acid-steps): a bassline in a key,
+// Minor Pent from the VCOs' pitch, 7 steps swung, the cutoff following each step's pitch and velocity.
 constexpr PresetValue acidSteps[] = {
     { vco1Freq, 0.34f }, { vco2Freq, 0.342f }, { vco1Level, 0.7f }, { vco2Level, 0.6f }, { vco1EgAmt, 0.0f }, { vco2EgAmt, 0.0f },
     { vcoDecay, 0.3f }, { cutoff, 0.42f }, { resonance, 0.6f }, { vcfEgAmt, 0.45f }, { vcfDecay, 0.33f }, { vcaDecay, 0.42f },
     { clockDiv, 5.0f }, { length, 7.0f }, { swing, 0.58f }, { quantize, 4.0f }, { pitchCutoff, 0.5f }, { velCutoff, 0.4f },
     { pitch3, 0.2f }, { pitch4, 0.05f }, { pitch6, 0.117f }, { pitch7, 0.083f },
     { velocity2, 0.5f }, { velocity3, 0.8f }, { velocity4, 0.6f }, { velocity5, 1.0f }, { velocity6, 0.4f }, { velocity7, 0.7f },
-};
-// Eight drums on eight pads (Notes: Steps, MIDI notes 36 to 43), low to high, brighter the higher (Pitch > Cutoff);
-// with the transport running the sequence plays them as a pattern too (Run Stop: the pads only).
-constexpr PresetValue padKit[] = {
-    { noteMode, 1.0f }, { vco1Wave, 1.0f }, { vco1Freq, 0.3f }, { vco1EgAmt, 0.5f }, { vcoDecay, 0.22f }, { vco1Level, 1.0f },
-    { vco2Level, 0.0f }, { noiseLevel, 0.35f }, { cutoff, 0.5f }, { resonance, 0.15f }, { vcfEgAmt, 0.35f }, { vcfDecay, 0.25f },
-    { vcaDecay, 0.35f }, { pitchCutoff, 0.8f }, { velCutoff, 0.3f }, { clockDiv, 5.0f },
-    { pitch2, 0.25f }, { pitch3, 0.4f }, { pitch4, 0.55f }, { pitch5, 0.7f }, { pitch6, 0.85f }, { pitch7, 1.0f }, { pitch8, 0.6f },
-    { velocity2, 0.5f }, { velocity3, 0.8f }, { velocity4, 0.5f }, { velocity5, 0.9f }, { velocity6, 0.45f }, { velocity7, 0.7f },
 };
 
 // --- 0.8.0: the FM set ---
@@ -109,27 +101,6 @@ constexpr PresetValue growlMorph[] = {
     { clockDiv, 5.0f }, { length, 7.0f }, { swing, 0.57f }, { pitch2, 0.2f }, { pitch3, 0.1167f }, { pitch4, 0.3167f },
     { pitch5, 0.05f }, { pitch6, 0.25f }, { pitch7, -0.0833f }, { velocity1, 1.0f }, { velocity2, 0.45f },
     { velocity3, 0.8f }, { velocity4, 0.35f }, { velocity5, 1.0f }, { velocity6, 0.55f }, { velocity7, 0.7f }
-};
-// Sync Snarl: VCO 2 hard-synced to VCO 1 (G1), the steps on VCO 2 alone: the pitch holds and each step moves the
-// formant, which the VCO and VCF EGs sweep down inside the hit; FM from VCO 1 on top. Steps unquantized.
-constexpr PresetValue syncSnarl[] = {
-    { seqPitchMod, 2.0f }, { hardSync, 1.0f }, { vco1Freq, 0.3445f }, { vco1EgAmt, 0.0f }, { vco1Level, 0.45f },
-    { vco2Freq, 0.4028f }, { vco2EgAmt, 0.15f }, { vco2Level, 1.0f }, { vcfEgVco2, 0.12f }, { fmAmt, 0.45f },
-    { egFmAmt, 0.25f }, { vcoDecay, 0.36f }, { cutoff, 0.58f }, { resonance, 0.58f }, { vcfDecay, 0.38f },
-    { vcaDecay, 0.5f }, { volume, 0.76f }, { clockDiv, 5.0f }, { swing, 0.55f }, { pitch2, 0.25f }, { pitch3, 0.1f },
-    { pitch4, 0.4f }, { pitch5, 0.05f }, { pitch6, 0.33f }, { pitch7, 0.18f }, { pitch8, 0.5f }, { velocity3, 0.85f },
-    { velocity4, 0.5f }, { velocity5, 0.95f }, { velocity6, 0.55f }, { velocity8, 0.65f }
-};
-// Stutter Growl: every eighth three times (Ratchet 3) on A1, a new ratio each step (VCO 2 alone), each stutter
-// sweeping VCO 2 down, the FM near its harshest, Chance dropping a step now and then.
-constexpr PresetValue stutterGrowl[] = {
-    { seqPitchMod, 2.0f }, { vco1Freq, 0.3611f }, { vco1Level, 0.4f }, { vco1EgAmt, 0.0f }, { vco2Freq, 0.4611f },
-    { vco2Level, 1.0f }, { vco2EgAmt, 0.0f }, { fmAmt, 0.78f }, { egFmAmt, -0.3f }, { vcoDecay, 0.32f },
-    { vcfEgVco2, 0.18f }, { cutoff, 0.55f }, { resonance, 0.66f }, { vcfEgAmt, 0.35f }, { vcfDecay, 0.3f },
-    { noiseVcfMod, 0.2f }, { volume, 0.82f }, { ratchet, 3.0f }, { chance, 0.9f }, { pitch2, 0.0833f },
-    { pitch3, -0.1167f }, { pitch4, 0.2f }, { pitch5, 0.05f }, { pitch6, 0.1333f }, { pitch7, -0.0333f },
-    { pitch8, 0.25f }, { velocity2, 0.7f }, { velocity3, 0.9f }, { velocity6, 0.65f }, { velocity7, 0.85f },
-    { velocity8, 0.75f }
 };
 // Ratio Steps: FM laid bare. Two triangles on C2, only VCO 2 heard; the steps walk VCO 2 alone through the ratios 1,
 // 1.5, 2, 3 and 4 and back (Quantize Fifths): the note holds while the tone steps. Brightest on each attack.
@@ -168,17 +139,6 @@ constexpr PresetValue glassBells[] = {
     { pitch3, 0.1167f }, { pitch4, 0.1667f }, { pitch5, 0.2f }, { pitch6, 0.1667f }, { pitch7, 0.1167f },
     { pitch8, 0.25f }, { velocity4, 0.55f }, { velocity5, 0.95f }, { velocity7, 0.75f }, { velocity8, 0.7f }
 };
-// FM Toms: six toms down a minor scale and back up (Ping-Pong, Length 6), VCO 2 a fifth over VCO 1 and modulated by
-// it on the strike, both swept down a little, swung.
-constexpr PresetValue fmToms[] = {
-    { quantize, 3.0f }, { direction, 2.0f }, { length, 6.0f }, { vco1Freq, 0.4445f }, { vco1Wave, 1.0f },
-    { vco1Level, 0.4f }, { vco1EgAmt, 0.22f }, { vco2Freq, 0.503f }, { vco2Wave, 1.0f }, { vco2Level, 0.9f },
-    { vco2EgAmt, 0.22f }, { fmAmt, 0.2f }, { egFmAmt, 0.4f }, { vcoDecay, 0.3f }, { noiseLevel, 0.05f },
-    { cutoff, 0.62f }, { resonance, 0.2f }, { vcfEgAmt, 0.25f }, { vcaDecay, 0.48f }, { volume, 0.75f },
-    { clockDiv, 5.0f }, { swing, 0.6f }, { pitch1, 0.25f }, { pitch2, 0.2f }, { pitch3, 0.1667f }, { pitch4, 0.1167f },
-    { pitch5, 0.05f }, { velocity1, 0.9f }, { velocity2, 0.7f }, { velocity3, 0.85f }, { velocity4, 0.65f },
-    { velocity5, 0.95f }, { velocity6, 0.75f }
-};
 // Metal Hats: hats from FM alone, two square VCOs near 1 and 1.47 kHz at full FM depth, a little noise, through the
 // high pass; each step tints VCO 2 a little (VCO 2 alone), accents on the beat.
 constexpr PresetValue metalHats[] = {
@@ -190,41 +150,73 @@ constexpr PresetValue metalHats[] = {
     { velocity3, 0.65f }, { velocity4, 0.35f }, { velocity5, 0.9f }, { velocity6, 0.35f }, { velocity7, 0.65f },
     { velocity8, 0.5f }
 };
-// FM Pad Kit: eight FM drums on pads 1-8 (Notes: Steps, MIDI notes 36 to 43; again on pads 9-16), from a kick up to
-// metal, the higher the brighter (Pitch > Cutoff), each struck with an FM knock; with the transport running the
-// sequence plays them as a pattern too (Run Stop: the pads only).
-constexpr PresetValue fmPadKit[] = {
-    { noteMode, 1.0f }, { vco1Freq, 0.3195f }, { vco1Wave, 1.0f }, { vco1Level, 0.3f }, { vco1EgAmt, 0.35f },
-    { vco2Freq, 0.3695f }, { vco2Wave, 1.0f }, { vco2Level, 1.0f }, { vco2EgAmt, 0.35f }, { fmAmt, 0.15f },
-    { egFmAmt, 0.5f }, { vcoDecay, 0.24f }, { noiseLevel, 0.3f }, { cutoff, 0.48f }, { vcfDecay, 0.25f },
-    { pitchCutoff, 0.7f }, { velCutoff, 0.3f }, { volume, 0.75f }, { clockDiv, 5.0f }, { pitch2, 0.2f },
-    { pitch3, 0.3f }, { pitch4, 0.4f }, { pitch5, 0.55f }, { pitch6, 0.7f }, { pitch7, 0.85f }, { pitch8, 1.0f },
-    { velocity2, 0.5f }, { velocity4, 0.5f }, { velocity5, 0.9f }, { velocity6, 0.45f }, { velocity7, 0.7f },
-    { velocity8, 0.55f }
+// --- 0.10.0: the owner's patches ---
+// Four patches its owner made and saved on the MPC with Anvil 0.9.0 under hdslaveOS 0.10.0-hdslave.1 (2026-11-28), in
+// the names they gave them; the values are the saved states', to the bit (tests/host.cpp holds them to those bytes).
+// DIGITS: VCO 2 alone in the mix, a triangle modulated by VCO 1's with the FM at full depth on the strike and the VCO
+// EG at its shortest, the filter wide open and resonant, steps up to 3.7 octaves high on VCO 2 alone, 1/16.
+constexpr PresetValue digits[] = {
+    { vcoDecay, 0.0f }, { fmAmt, 0.496f }, { egFmAmt, 1.0f }, { vco1Freq, 0.352f }, { vco1EgAmt, -0.055999994f },
+    { vco1Wave, 1.0f }, { vco2Freq, 0.525f }, { vco2EgAmt, 0.44799995f }, { vco2Wave, 1.0f }, { seqPitchMod, 2.0f },
+    { vco1Level, 0.0f }, { vco2Level, 1.0f }, { cutoff, 1.0f }, { resonance, 0.686f }, { vcfDecay, 0.622f },
+    { vcfEgAmt, 0.30799997f }, { vcaDecay, 0.528f }, { volume, 0.606f }, { velCutoff, 0.0075000525f },
+    { clockDiv, 5.0f }, { pitch1, 0.638f }, { pitch2, 0.544f }, { pitch3, 0.39600003f }, { pitch4, 0.73800004f },
+    { pitch5, 0.36800003f }, { pitch6, 0.20599997f }, { pitch7, 0.55999994f }, { pitch8, 0.29400003f },
+    { velocity2, 1.0f }, { velocity3, 1.0f }, { velocity4, 1.0f }, { velocity6, 1.0f }, { velocity7, 0.882f },
+    { velocity8, 1.0f }
+};
+// Gel: Sync Bass's sync sweep and steps, VCO 1 about three semitones lower, from a darker cutoff a deeper and longer
+// filter envelope.
+constexpr PresetValue gel[] = {
+    { vcoDecay, 0.359f }, { egFmAmt, 0.024000049f }, { vco1Freq, 0.276f }, { vco2Freq, 0.45f }, { vco2EgAmt, 0.6f },
+    { hardSync, 1.0f }, { vco1Level, 0.3f }, { vco2Level, 0.9f }, { cutoff, 0.371f }, { resonance, 0.55f },
+    { vcfDecay, 0.559f }, { vcfEgAmt, 0.814f }, { vcaEg, 1.0f }, { vcaDecay, 0.5f }, { clockDiv, 5.0f },
+    { pitch3, 0.5f }, { pitch5, -0.4f }, { pitch8, 0.25f }
+};
+// Snapperz: VCO 1 at the bottom of its range, swept up by its EG at full depth into VCO 2 at full FM-envelope depth,
+// the filter open and its EG at full depth, the steps on VCO 2 alone, the velocities varied.
+constexpr PresetValue snapperz[] = {
+    { vcoDecay, 0.181f }, { egFmAmt, 1.0f }, { vco1Freq, 0.0f }, { vco1EgAmt, 1.0f }, { vco1Wave, 1.0f },
+    { vco2Freq, 0.419f }, { vco2EgAmt, 0.678f }, { vco2Wave, 1.0f }, { seqPitchMod, 2.0f }, { vco1Level, 0.0f },
+    { vco2Level, 1.0f }, { cutoff, 1.0f }, { resonance, 0.598f }, { vcfDecay, 0.559f }, { vcfEgAmt, 1.0f },
+    { vcaDecay, 0.548f }, { volume, 0.606f }, { clockDiv, 5.0f }, { pitch1, -0.222f }, { pitch2, 0.20000005f },
+    { pitch3, 0.51199996f }, { pitch4, 0.73399997f }, { pitch5, 0.666f }, { pitch6, 0.57000005f },
+    { pitch7, 0.24399996f }, { pitch8, 0.36800003f }, { velocity2, 0.689f }, { velocity3, 0.599f },
+    { velocity4, 0.338f }, { velocity6, 0.675f }, { velocity7, 0.61f }, { velocity8, 0.448f }
+};
+// Woodblock: VCO 1 high (about 545 Hz) modulating VCO 2 (about 80 Hz), the FM at full depth on the strike and the VCO
+// EG at its shortest; the steps on VCO 2 alone, steps 2 to 8 and the velocities as Snapperz's.
+constexpr PresetValue woodblock[] = {
+    { vcoDecay, 0.0f }, { fmAmt, 0.551f }, { egFmAmt, 1.0f }, { vco1Freq, 0.692f }, { vco1EgAmt, -0.102f },
+    { vco1Wave, 1.0f }, { vco2Freq, 0.414f }, { vco2EgAmt, 0.32200003f }, { vco2Wave, 1.0f }, { seqPitchMod, 2.0f },
+    { vco1Level, 0.0f }, { vco2Level, 1.0f }, { cutoff, 0.543f }, { resonance, 0.598f }, { vcfDecay, 0.256f },
+    { vcfEgAmt, 0.76400006f }, { vcaDecay, 0.547f }, { volume, 0.606f }, { clockDiv, 5.0f }, { pitch1, 0.576f },
+    { pitch2, 0.544f }, { pitch3, 0.51199996f }, { pitch4, 0.73399997f }, { pitch5, 0.666f }, { pitch6, 0.57000005f },
+    { pitch7, 0.24399996f }, { pitch8, 0.36800003f }, { velocity2, 0.689f }, { velocity3, 0.599f },
+    { velocity4, 0.338f }, { velocity6, 0.675f }, { velocity7, 0.61f }, { velocity8, 0.448f }
 };
 } // namespace presetValues
 
 #define ANVIL_PRESET(name, key, list) Preset { name, key, list, (uint32_t) (sizeof (list) / sizeof (list[0])) }
 // The presets, in the order preset discovery lists them. HYPNOTIK leads it (0.9.0, the owner's choice), and is the
 // sound a new Anvil opens with; the rest keep their order after it, and later presets go at the end. A host may sort
-// them: hdslaveOS's PRESETS page lists them by name, A to Z (HYPNOTIK seventh), its user presets after them.
+// them: hdslaveOS's PRESETS page lists them by name, A to Z (HYPNOTIK sixth of the thirteen), its user presets after them.
 inline const Preset presetTable[] = {
     ANVIL_PRESET ("HYPNOTIK", "hypnotik", presetValues::hypnotik),
     ANVIL_PRESET ("FM Perc", "fm-perc", presetValues::fmPerc),
     ANVIL_PRESET ("Sync Bass", "sync-bass", presetValues::syncBass),
-    ANVIL_PRESET ("Noise Hat", "noise-hat", presetValues::noiseHat),
-    ANVIL_PRESET ("Acid Steps", "acid-steps", presetValues::acidSteps),
-    ANVIL_PRESET ("Pad Kit", "pad-kit", presetValues::padKit),
+    ANVIL_PRESET ("Swing Line", "acid-steps", presetValues::acidSteps), // named Acid Steps until 0.10.0
     // 0.8.0
     ANVIL_PRESET ("Growl Morph", "growl-morph", presetValues::growlMorph),
-    ANVIL_PRESET ("Sync Snarl", "sync-snarl", presetValues::syncSnarl),
-    ANVIL_PRESET ("Stutter Growl", "stutter-growl", presetValues::stutterGrowl),
     ANVIL_PRESET ("Ratio Steps", "ratio-steps", presetValues::ratioSteps),
     ANVIL_PRESET ("Tidal Morph", "tidal-morph", presetValues::tidalMorph),
     ANVIL_PRESET ("Glass Bells", "glass-bells", presetValues::glassBells),
-    ANVIL_PRESET ("FM Toms", "fm-toms", presetValues::fmToms),
     ANVIL_PRESET ("Metal Hats", "metal-hats", presetValues::metalHats),
-    ANVIL_PRESET ("FM Pad Kit", "fm-pad-kit", presetValues::fmPadKit),
+    // 0.10.0: the owner's patches
+    ANVIL_PRESET ("DIGITS", "digits", presetValues::digits),
+    ANVIL_PRESET ("Gel", "gel", presetValues::gel),
+    ANVIL_PRESET ("Snapperz", "snapperz", presetValues::snapperz),
+    ANVIL_PRESET ("Woodblock", "woodblock", presetValues::woodblock),
 };
 #undef ANVIL_PRESET
 constexpr uint32_t presetCount = sizeof (presetTable) / sizeof (presetTable[0]);
