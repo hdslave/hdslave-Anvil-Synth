@@ -3199,8 +3199,10 @@ void testSixteenScreenV2AndRemoteControls ()
     // on_open registers a 40 ms timer; timer callback requests redraw and coalesces repeats until render().
     const size_t timersBefore = registeredTimers.size ();
     const size_t unregBefore = unregisteredTimers.size ();
+    suggestedPages.clear ();
     v2->on_open (a.plugin, prefW, prefH);
     CHECK (registeredTimers.size () == timersBefore + 1 && registeredTimers.back ().second == 40);
+    CHECK (suggestedPages.size () == 1 && suggestedPages.back () == 0);
     const clap_id tid = registeredTimers.back ().first;
 
     const int redrawsBefore = redraw16Requests;
@@ -3236,6 +3238,10 @@ void testSixteenScreenV2AndRemoteControls ()
     };
 
     sixteen_screen_rect_t rects[4] = {};
+    // Defensive guard: no dirty-rect room paints nothing and returns 0.
+    CHECK (v2->render (a.plugin, &surf, true, nullptr, 0) == 0);
+    CHECK (std::all_of (pixels.begin (), pixels.end (), [] (uint32_t p) { return p == 0u; }));
+
     uint32_t n = v2->render (a.plugin, &surf, true, rects, 4);
     CHECK (n == 1 && rects[0].x == 0 && rects[0].y == 0 && rects[0].width == prefW && rects[0].height == prefH);
     // After render(), another timer tick can request_redraw again.
@@ -3305,6 +3311,12 @@ void testSixteenScreenV2AndRemoteControls ()
         CHECK (closeOut.stream[1].type == CLAP_EVENT_PARAM_VALUE && closeOut.stream[1].id == cutoff);
         CHECK (closeOut.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && closeOut.stream[2].id == cutoff);
     }
+
+    // Reopening syncs the host's encoder strip to the remembered tab (VCF = page 11).
+    suggestedPages.clear ();
+    v2->on_open (a.plugin, prefW, prefH);
+    CHECK (suggestedPages.size () == 1 && suggestedPages.back () == 11);
+    v2->on_close (a.plugin);
 }
 
 int main (int argc, char** argv)

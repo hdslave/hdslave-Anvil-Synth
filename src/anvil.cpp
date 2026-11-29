@@ -964,6 +964,8 @@ void sixteenV2Open (const void* plugin, uint16_t, uint16_t)
         if (p.hostTimer->register_timer (p.host, (uint32_t) hdui::torus::frameMs, &id))
             p.screenTimerId = id;
     }
+    if (p.hostRemote != nullptr && p.hostRemote->suggest_page != nullptr)
+        p.hostRemote->suggest_page (p.host, p.screen16.currentPageId ());
 }
 
 void sixteenV2Close (const void* plugin)
