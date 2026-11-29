@@ -44,10 +44,11 @@ the louder step reaches its full peak.
 On the MPC it draws its own page on the screen (see [The screen](#the-screen)). While Run is on, the pads play the
 steps; with Run off they play notes (see [The pads](#the-pads-midi-notes)).
 
-Anvil 0.8.0 has run on the MPC: on 2026-11-28 its owner made the HYPNOTIK patch with it under hdslaveOS
-0.10.0-hdslave.1 and saved it there. 0.10.0 was tested in hdslaveOS's own CLAP host code (`clap_check`); 0.11.0 has
-been tested in this repository's host tests (including ASan/UBSan) and `sp16plugins-check`, not yet on either
-instrument. Nobody has reported trying the drum map and the pad banks (0.7.0) on the MPC.
+Anvil 0.10.0 has run on the MPC: on 2026-11-28 its owner ran it under hdslaveOS 0.10.0-hdslave.1 and reported that
+it works and its presets pull up correctly. They had made HYPNOTIK there with 0.8.0, and DIGITS, Gel, Snapperz and
+Woodblock with 0.9.0. 0.11.0 has been tested in this repository's host tests (including ASan/UBSan) and
+`sp16plugins-check`, not yet on either instrument. Nobody has reported trying the drum map and the pad banks (0.7.0)
+on the MPC.
 
 0.6.2 hardens what a host can send — a missing or non-finite tempo reads as 120 and a sample rate that is no rate
 as 48 kHz, a Play landing mid-step the same at every block size, a state or preset settling at once instead of
