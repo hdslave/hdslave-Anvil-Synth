@@ -2,6 +2,8 @@
 
 **An 8-step analog-style percussion synthesizer (DFAM / Edge panel & flow) as a CLAP plug-in for the Akai MPC Sample.**
 
+The full list of synths and drum machines is [hdslave Synths & Drum Machines](https://github.com/hdslave/hdslave-Synths-and-Drum-Machines).
+
 <table>
   <tr>
     <th width="25%">MPC Sample</th>
@@ -17,11 +19,11 @@
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). The SP-16 build is [below](#freesp16).
 
-Built for the Akai MPC Sample running [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.1). It follows the front panel and normalled signal flow of the Moog DFAM and the Behringer Edge — dual VCOs with linear FM, hard sync, white/pink noise, overdriving mixer, and a 4-pole LP/HP ladder filter — without the patch bay, plus one new modulation control: **VCO EG > FM 1-2 Amt**.
+Anvil runs on the Akai MPC Sample under [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.1). It follows the front panel and the normalled signal flow of the Moog DFAM and the Behringer Edge: dual VCOs with linear FM, hard sync, white or pink noise, an overdriving mixer, and a 4-pole low-pass or high-pass ladder, without the patch bay. One modulation control is new: **VCO EG > FM 1-2 Amt**.
 
-The custom screen uses `melodee.screen/1` on Melodee 0.7 and hdslaveOS based on it. Open Edit on the plug-in track or select PANEL on Stage.
+The screen uses `melodee.screen/1` on Melodee 0.7 and on hdslaveOS built from it. Open Edit on the plug-in track, or choose PANEL on Stage.
 
-Its 8-step pitch and velocity sequencer (with variable Length and host swing) locks tightly to the host transport: steps fall on the beat grid while playing, stop on stop, and follow song jumps. Under **hdslaveOS**, Anvil draws its own live step-bar and velocity screen directly on the MPC Sample (see [The screen](#the-screen)).
+The 8-step pitch and velocity sequencer has a variable Length and follows the host's swing. Steps land on the beat while the transport is playing, stop when it stops, and follow a jump in the song. On **hdslaveOS**, Anvil draws its own step bars and velocities on the MPC Sample (see [The screen](#the-screen)).
 
 ## hdslave plug-in license
 
@@ -44,11 +46,10 @@ the louder step reaches its full peak.
 On the MPC it draws its own page on the screen (see [The screen](#the-screen)). While Run is on, the pads play the
 steps; with Run off they play notes (see [The pads](#the-pads-midi-notes)).
 
-Anvil 0.10.0 has run on the MPC: on 2026-11-28 its owner ran it under hdslaveOS 0.10.0-hdslave.1 and reported that
-it works and its presets pull up correctly. They had made HYPNOTIK there with 0.8.0, and DIGITS, Gel, Snapperz and
-Woodblock with 0.9.0. 0.11.0 has been tested in this repository's host tests (including ASan/UBSan) and
-`sp16plugins-check`, not yet on either instrument. Nobody has reported trying the drum map and the pad banks (0.7.0)
-on the MPC.
+I've run Anvil 0.10.0 on the MPC under hdslaveOS 0.10.0-hdslave.1 (2026-11-28). It comes up, and the presets load.
+HYPNOTIK was made there on 0.8.0, and DIGITS, Gel, Snapperz and Woodblock on 0.9.0. 0.11.0 has been through this
+repository's host tests (including ASan/UBSan) and `sp16plugins-check`. It has not been run on the MPC or the SP-16.
+The drum map and the pad banks from 0.7.0 are still untried on the machine.
 
 0.6.2 hardens what a host can send — a missing or non-finite tempo reads as 120 and a sample rate that is no rate
 as 48 kHz, a Play landing mid-step the same at every block size, a state or preset settling at once instead of
@@ -58,37 +59,37 @@ it, never by the clock: a press queued while the instrument slept still plays on
 stayed open or was closed, and none survives a deactivation. The sound is again as it was.
 
 0.6.4 adds the freesp16 page below. The MPC page is unchanged, and so is the sound on the MPC build
-(every fingerprint hash holds). It has not been run on the MPC.
+(every fingerprint hash holds). That 0.6.4 build itself was not run on the MPC.
 
 0.7.1 brings the refreshed SP-16 editor onto 0.7.0's engine, so one version runs on both instruments. On the MPC
 the page and the sound are unchanged (every fingerprint hash holds, and the cost is 0.7.0's to the instruction).
 
-0.8.0 adds fifteen factory presets that show off the FM after the ten there were, nine of them with the steps on
-VCO 2 alone (see [Presets](#presets)). The engine is untouched: every earlier fingerprint hash holds and the cost is
-0.7.1's to the instruction. The new presets have not been heard on the MPC.
+0.8.0 adds fifteen factory presets that show off the FM, after the ten already there, nine of them with the steps
+on VCO 2 alone (see [Presets](#presets)). The engine is untouched: every earlier fingerprint hash holds and the cost
+is 0.7.1's to the instruction. Those new presets had not been heard on the MPC when they went in.
 
-0.9.0 opens on **HYPNOTIK**, its owner's patch, made and saved on the MPC with 0.8.0: a new Anvil starts with it on
-the MPC and the SP-16 alike, and it is first in the list the plug-in gives a host (hdslaveOS's PRESETS page sorts
-the names A to Z, where it is seventh). Its values are the saved patch's to the bit (a new Anvil's saved
-state is byte for byte the one the MPC saved). At its owner's word 0.9.0 also trims the list to fifteen: Default,
-Kick, Ratchet Snare, Random Zap, Ping-Pong Toms, Gut Wobble, Churn Bass, Rust Scream, FM Pluck Bass, FM Kick and FM
-Clang are gone, and Growl Morph and Tidal Morph are new patches under their old names (see [Presets](#presets)).
-The other twelve keep their keys and their sound. A project saved on any preset, a removed one too, sounds as it did:
-it keeps its own values. Only the PRESETS page changes: it lists the fifteen, and a removed preset's name no longer
-matches a row. hdslaveOS marks a project's preset by its name, so a project saved on the old Growl Morph or
-Tidal Morph plays the old patch but shows that name picked: picking it again loads the new patch (Undo
-puts the old one back). The engine is untouched (every fingerprint hash holds but the two redesigned presets'). With
-**Receive program change** set to **Plug-in**, hdslaveOS picks a preset by its place in its A-to-Z list (the user
-presets come after the fifteen), so most program numbers now pick another preset than they did before 0.9.0.
+0.9.0 opens on **HYPNOTIK**, a patch I made and saved on the MPC with 0.8.0. A new Anvil starts there, on the MPC
+and the SP-16, and HYPNOTIK is first in the list the plug-in gives a host. hdslaveOS's PRESETS page sorts the names
+A to Z, so it shows up seventh there. The values are that saved patch, to the bit: a new Anvil's saved state is the
+same bytes the MPC wrote. 0.9.0 also cuts the list down to fifteen. Default, Kick, Ratchet Snare, Random Zap,
+Ping-Pong Toms, Gut Wobble, Churn Bass, Rust Scream, FM Pluck Bass, FM Kick and FM Clang are gone, and Growl Morph
+and Tidal Morph are new patches under their old names (see [Presets](#presets)). The other twelve keep their keys
+and their sound. A project saved on any preset, including one that was removed, still sounds as it did, because it
+keeps its own values. Only the PRESETS page changes: it lists the fifteen, and a removed name no longer matches a
+row. hdslaveOS marks a project's preset by its name, so a project saved on the old Growl Morph or Tidal Morph plays
+the old patch and still shows that name picked. Picking the name again loads the new patch, and Undo puts the old
+one back. The engine is untouched apart from those two redesigned presets (every other fingerprint hash holds). With
+**Receive program change** set to **Plug-in**, hdslaveOS picks a preset by its place in that A-to-Z list, and user
+presets come after the fifteen, so most program numbers now land on a different preset than they did before 0.9.0.
 
-0.10.0, at its owner's word, adds four of their own patches, made and saved on the MPC with 0.9.0: **DIGITS**,
-**Gel**, **Snapperz** and **Woodblock**, their values the saved ones to the bit. It takes out six presets, Noise Hat,
-Sync Snarl, FM Toms, Pad Kit, Stutter Growl and FM Pad Kit, and calls Acid Steps **Swing Line**: the same patch under
-the same key, so a host that kept the key still loads it. The PRESETS page lists thirteen, and a new Anvil still
-opens on HYPNOTIK. As in 0.9.0, a project saved on a removed preset keeps its sound, and the engine is untouched
-(every earlier fingerprint hash holds). hdslaveOS marks a project's preset by its name, so a project saved on Acid
-Steps plays it as before but shows no preset picked until Swing Line is picked again. In its A-to-Z list HYPNOTIK is
-now sixth, and a program number past a removed, renamed or new preset picks another preset than it did in 0.9.0.
+0.10.0 adds four patches I made and saved on the MPC with 0.9.0: **DIGITS**, **Gel**, **Snapperz** and
+**Woodblock**, with the values I saved, to the bit. It takes out Noise Hat, Sync Snarl, FM Toms, Pad Kit, Stutter
+Growl and FM Pad Kit, and renames Acid Steps to **Swing Line**. Same patch, same key, so a host that stored the key
+still loads it. The PRESETS page lists thirteen, and a new Anvil still opens on HYPNOTIK. As in 0.9.0, a project
+saved on a removed preset keeps its sound, and the engine is untouched (every earlier fingerprint hash holds).
+hdslaveOS marks a project's preset by its name, so a project saved on Acid Steps still plays, and shows no preset
+picked until Swing Line is picked again. In the A-to-Z list HYPNOTIK is now sixth, and a program number past a
+removed, renamed or added preset lands on a different preset than it did in 0.9.0.
 
 0.11.0 brings the SP-16 build up to `sp16plugins` 0.2: `org.sixteen.screen/2` with dirty rectangles and coalesced
 `request_redraw` (while keeping `org.sixteen.screen/1` for older hosts), `clap.remote-controls` with 15 pages and
@@ -223,46 +224,45 @@ Negative, with 1-2 FM Amt up: the hit starts clean and the FM grows as the envel
 
 ## Presets
 
-Thirteen factory presets, inside the plug-in: Melodee lists them on the plug-in's PRESETS page (any host with
-CLAP preset discovery does). A preset sets every control, Clock Div and the eight steps too. A new Anvil opens on the
-first in the plug-in's own list, HYPNOTIK (0.9.0); hdslaveOS's PRESETS page sorts them by name, A to Z.
+Thirteen factory presets live in the plug-in. Melodee lists them on the PRESETS page, and so does any host with
+CLAP preset discovery. A preset sets every control, including Clock Div and the eight steps. A new Anvil opens on
+HYPNOTIK (0.9.0), which is first in the plug-in's own list. hdslaveOS's PRESETS page sorts them by name, A to Z.
 
-The FM presets (0.8.0, after the 0.2 to 0.7 ones) show off the 1-2 FM. VCO 1's triangle modulates VCO 2's frequency, so VCO 2's pitch
-against VCO 1's is the FM ratio and VCO 2's level is how much of it you hear. With **Seq Pitch Mod on VCO 2** the
-steps move VCO 2 alone: the note stays where VCO 1 is and every step is a new ratio, a new timbre. The growls add what
-moves inside a hit: **VCO EG > FM 1-2 Amt** below zero lets the FM grow as the VCO EG falls, **VCF EG > VCO 2** bends
-the ratio, and each step's velocity sets how far all of it goes. Growl Morph, Ratio Steps, Tidal Morph and Metal
-Hats play that way, and so do the owner's DIGITS, Snapperz and Woodblock (0.10.0).
+The FM presets from 0.8.0 came in after the ones from 0.2 through 0.7, and they show off 1-2 FM. VCO 1's triangle
+modulates VCO 2, so VCO 2's pitch against VCO 1's is the ratio, and VCO 2's level is how much of that you hear. With
+**Seq Pitch Mod on VCO 2**, the steps move VCO 2 alone: the note stays where VCO 1 is, and every step is a new ratio
+and a new timbre. The growls add movement inside a hit. **VCO EG > FM 1-2 Amt** below zero lets the FM grow as the
+VCO EG falls, **VCF EG > VCO 2** bends the ratio, and each step's velocity decides how far all of it goes. Growl
+Morph, Ratio Steps, Tidal Morph and Metal Hats work that way, and so do DIGITS, Snapperz and Woodblock, which I made
+on the MPC and added in 0.10.0.
 
 | Preset | What it is |
 |---|---|
-| HYPNOTIK | The patch a new Anvil opens with (0.9.0), made on the MPC by Anvil's owner: VCO 2 alone in the mix, a triangle deeply modulated by VCO 1's, the FM riding a short VCO EG, the steps on VCO 2 alone (Seq Pitch Mod: VCO 2) so each one is a new ratio, a resonant low pass, 1/16 steps |
-| FM Perc | VCO 2 frequency-modulated, its depth riding the VCO EG (the new control at +70 %), a stepped pitch line in 1/16 |
+| HYPNOTIK | What a new Anvil opens on. I made this on the MPC with 0.8.0: VCO 2 alone in the mix, a triangle deeply modulated by VCO 1, the FM riding a short VCO EG, the steps on VCO 2 alone so each one is a new ratio, a resonant low pass, 1/16 |
+| FM Perc | VCO 2 under frequency modulation, the depth riding the VCO EG (the new control at +70%), and a stepped pitch line in 1/16 |
 | Sync Bass | VCO 2 hard-synced and swept, a resonant low pass, the slow VCA attack, a pitch line in 1/16 |
-| Swing Line | Called Acid Steps until 0.10.0. A bassline in a key: Quantize Minor Pent, 7 steps swung (58 %), the cutoff following each step's pitch and velocity (Pitch > Cutoff, Vel > Cutoff) |
-| Growl Morph | A bass that talks (redesigned in 0.9.0): a triangle sub on F1 under VCO 2, which the steps throw to a new FM ratio each time (VCO 2 alone); seven steps of 1/16, swung, so the phrase lands somewhere else in every bar. Inside each hit the FM blooms as the VCO EG falls while the filter snaps open and closes and VCO 2 slides up (VCF EG > VCO 2 negative); the loud steps open brighter (Vel > Cutoff), the quiet ones barely |
-| Ratio Steps | FM laid bare: VCO 1 modulates VCO 2, both triangles, and the steps walk VCO 2 alone up and down the ratios 1, 1.5, 2, 3, 4 (Quantize Fifths): the note holds while the tone steps; each hit brightest on the attack |
-| Tidal Morph | A drone on C2 that comes in and goes out like the sea (redesigned in 0.9.0): quarter notes ping-pong over seven steps (twelve beats round, so it meets the bar only every three), their velocity rising from 30 % to full and back, the tide. Each step sets VCO 2 alone to a new ratio; inside each note the FM blooms, the filter opens from closed and VCO 2 slides up, the slow VCA swelling it in; the higher the tide the wider it opens (Vel > Cutoff), pink noise through the filter for the surf |
-| Glass Bells | Bells in a minor pentatonic: VCO 2 the note, VCO 1 below it at an unrelated ratio (1 : 1.41) so the partials ring inharmonic, the FM deep on the strike and fading (the steps move both VCOs, keeping the ratio) |
-| Metal Hats | Hi-hats from FM alone: two high square VCOs at an inharmonic ratio, the FM at full depth, a little noise, through the high pass; each step tints VCO 2 a little (VCO 2 alone), accents on the beat |
-| DIGITS | Its owner's (0.10.0, made on the MPC): VCO 2 alone in the mix, a triangle modulated by VCO 1's with the FM at full depth on the strike and the VCO EG at its shortest, the filter wide open and resonant, the steps on VCO 2 alone and up to 3.7 octaves high, 1/16 |
-| Gel | Its owner's (0.10.0): Sync Bass's hard-synced sweep and steps, VCO 1 about three semitones lower, and from a darker cutoff a deeper, longer filter envelope |
-| Snapperz | Its owner's (0.10.0): VCO 1 at the bottom of its range, swept up by its EG at full depth, modulating VCO 2 through the FM envelope alone; the filter open with its EG at full depth, the steps on VCO 2 alone, the velocities varied |
-| Woodblock | Its owner's (0.10.0): VCO 1 high (about 545 Hz) modulating VCO 2 (about 80 Hz), the FM at full depth on the strike and the VCO EG at its shortest; the steps on VCO 2 alone, steps 2–8 and the velocities as Snapperz's |
+| Swing Line | Was Acid Steps until 0.10.0. A bassline in a key: minor pentatonic quantize, 7 steps swung at 58%, the cutoff following each step's pitch and velocity |
+| Growl Morph | A bass that talks, redesigned in 0.9.0. A triangle sub on F1 sits under VCO 2, and the steps throw VCO 2 to a new FM ratio each time. Seven swung 1/16 steps, so the phrase lands somewhere else in every bar. Inside a hit the FM blooms as the VCO EG falls, the filter snaps open and shut, and VCO 2 slides up. Loud steps open brighter. Quiet ones barely do |
+| Ratio Steps | FM laid bare. VCO 1 modulates VCO 2, both triangles, and the steps walk VCO 2 alone through the ratios 1, 1.5, 2, 3 and 4 (Quantize: Fifths). The note holds while the tone steps. Each hit is brightest on the attack |
+| Tidal Morph | A drone on C2 that comes in and goes out like the sea, redesigned in 0.9.0. Quarter notes ping-pong over seven steps, twelve beats around, so it meets the bar only every three bars. Velocity rises from 30% to full and back: that's the tide. Each step sets VCO 2 alone to a new ratio. Inside the note the FM blooms, the filter opens from closed, and VCO 2 slides up while the slow VCA swells it in. A higher tide opens the filter wider. Pink noise through the filter is the surf |
+| Glass Bells | Bells in a minor pentatonic. VCO 2 plays the note. VCO 1 sits below it at an unrelated ratio (1 : 1.41), so the partials ring inharmonic. The FM is deep on the strike and then fades. The steps move both VCOs, which keeps the ratio |
+| Metal Hats | Hi-hats from FM alone. Two high square oscillators at an inharmonic ratio, FM at full depth, a little noise, through the high pass. Each step tints VCO 2 a little. The accents land on the beat |
+| DIGITS | Made on the MPC with 0.9.0. VCO 2 alone in the mix, a triangle modulated by VCO 1, FM at full depth on the strike and the VCO EG at its shortest. The filter is wide open and resonant. The steps sit on VCO 2 alone and reach about 3.7 octaves up, in 1/16 |
+| Gel | Made on the MPC with 0.9.0. The same hard-synced sweep and steps as Sync Bass, with VCO 1 about three semitones lower, a darker cutoff, and a deeper, longer filter envelope |
+| Snapperz | Made on the MPC with 0.9.0. VCO 1 sits at the bottom of its range and sweeps up at full envelope depth, modulating VCO 2 through the FM envelope alone. The filter is open, its envelope at full depth. The steps sit on VCO 2 alone, and the velocities are uneven |
+| Woodblock | Made on the MPC with 0.9.0. VCO 1 is high, about 545 Hz, and modulates VCO 2 at about 80 Hz. The FM is at full depth on the strike, and the VCO EG is at its shortest. The steps sit on VCO 2 alone. Steps 2–8, and the velocities, match Snapperz |
 
-They are the patches the demo renders play: the tests load each preset and check it gives the same values and the
-same samples as the demo's list. The 0.8.0 presets' levels were set by measurement (BS.1770 loudness of the 8-second
-demos: about −24 to −28 LUFS, Metal Hats −30), and 0.9.0's two new patches were set to the levels of the ones they
-replace (within 0.4 dB); nobody has listened to them yet. They were chosen by measuring how much the sound moves: over
-16 seconds the timbre (the spectral centroid) travels 2.3 times as far in the new Growl Morph as in the old and twice
-as far in Tidal Morph, and neither growl nor tide repeats bar for bar any more. HYPNOTIK's,
-DIGITS', Gel's, Snapperz' and Woodblock's values are the ones their owner saved on the MPC, to the bit, at the
-levels they set there.
+These are the patches the demo renders play. The tests load each preset and check that it matches the demo's values
+and samples. Levels for the 0.8.0 presets were set by measurement: BS.1770 loudness of the 8-second demos sits around
+−24 to −28 LUFS, and Metal Hats at −30. The two patches redesigned in 0.9.0 were matched to the loudness of the ones
+they replace, within 0.4 dB. I haven't listened to those two yet. They were picked by measuring how far the
+timbre moves: over 16 seconds the spectral centroid travels 2.3 times as far in the new Growl Morph as in the old
+one, and twice as far in Tidal Morph, and neither the growl nor the tide repeats from bar to bar anymore. HYPNOTIK,
+DIGITS, Gel, Snapperz and Woodblock keep the values I saved on the MPC, to the bit, at the levels I set there.
 
-A key is never given to another preset. HYPNOTIK went in at the top at its owner's word and the rest kept their
-order after it; the eleven presets 0.9.0 took out and the six 0.10.0 took out, also at its owner's word, are
-refused by key from then on (a host is told "no such preset"), and the fingerprint still plays them from the tests'
-own copy (`tests/retired_presets.h`).
+A preset key is never handed to another preset. HYPNOTIK went in at the top, and the rest kept their order after it.
+The eleven presets removed in 0.9.0, and the six removed in 0.10.0, are refused by key from then on. A host is told
+there is no such preset. The fingerprint still plays them from the tests' own copy (`tests/retired_presets.h`).
 
 ## The screen
 
