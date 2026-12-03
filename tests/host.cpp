@@ -103,10 +103,11 @@ struct Events
         a.param = { { sizeof (clap_event_param_value), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 }, id, nullptr, -1, -1, -1, -1, value };
         list.push_back (a);
     }
-    void note (uint32_t time, uint16_t type, int16_t key, double velocity)
+    void note (uint32_t time, uint16_t type, int16_t key, double velocity, int32_t id = -1,
+               int16_t channel = 0, int16_t port = 0)
     {
         Any a {};
-        a.note = { { sizeof (clap_event_note), time, CLAP_CORE_EVENT_SPACE_ID, type, 0 }, -1, 0, 0, key, velocity };
+        a.note = { { sizeof (clap_event_note), time, CLAP_CORE_EVENT_SPACE_ID, type, 0 }, id, port, channel, key, velocity };
         list.push_back (a);
     }
     // Raw MIDI, as a host with the MIDI dialect sends it (hdslaveOS forwards CC 120 / 123 this way).
@@ -2519,7 +2520,12 @@ void testPads()
 // not move: the next step plays as ever, and a hit after a choke on the same frame plays (it is no second step there).
 namespace
 {
-Act chokeKey (int key) { return [=] (Instance&, Events& e, uint32_t t) { e.note (t, CLAP_EVENT_NOTE_CHOKE, (int16_t) key, 0.0); }; }
+Act chokeKey (int key)
+{
+    return [=] (Instance&, Events& e, uint32_t t) {
+        e.note (t, CLAP_EVENT_NOTE_CHOKE, (int16_t) key, 0.0, -1, key < 0 ? -1 : 0, key < 0 ? -1 : 0);
+    };
+}
 float peakIn (const std::vector<float>& x, size_t from, size_t to)
 {
     float m = 0.0f;
@@ -2593,6 +2599,21 @@ void testChokes()
             d.setup (padPatch (d));
             CHECK (run (c, 48000, false, { { hit, noteOn (38, 1.0) }, { cut, act } }) == run (d, 48000, false, { { hit, noteOn (38, 1.0) } }));
         }
+    }
+    // A retrigger replaces the sounding hit. A late choke for the previous ID or another channel must leave it alone.
+    {
+        auto addressed = [] (uint16_t type, int32_t id, int16_t channel) -> Act {
+            return [=] (Instance&, Events& e, uint32_t t) { e.note (t, type, 38, 1.0, id, channel); };
+        };
+        Instance a, b, c;
+        a.setup (padPatch (a)), b.setup (padPatch (b)), c.setup (padPatch (c));
+        const Act first = addressed (CLAP_EVENT_NOTE_ON, 17, 2), second = addressed (CLAP_EVENT_NOTE_ON, 18, 2);
+        const auto plain = run (a, 48000, false, { { hit, first }, { hit + 64, second } });
+        CHECK (run (b, 48000, false, { { hit, first }, { hit + 64, second },
+                    { cut, addressed (CLAP_EVENT_NOTE_CHOKE, 17, 2) }, { cut + 64, addressed (CLAP_EVENT_NOTE_CHOKE, 18, 1) } }) == plain);
+        const auto choked = run (c, 48000, false, { { hit, first }, { hit + 64, second },
+                                 { cut, addressed (CLAP_EVENT_NOTE_CHOKE, 18, 2) } });
+        CHECK (peakIn (plain, done, plain.size()) > 0.01f && peakIn (choked, done, choked.size()) < 1e-4f);
     }
     // All Sound Off, on any channel, stops it as a choke of its key does; and key -1, a host's choke of everything.
     {
@@ -3197,6 +3218,7 @@ void testSixteenScreenV2AndRemoteControls ()
     CHECK (v2->preferred_size (a.plugin, &prefW, &prefH) && prefW == SIXTEEN_SCREEN_DEFAULT_WIDTH && prefH == SIXTEEN_SCREEN_DEFAULT_HEIGHT);
 
     // on_open registers a 40 ms timer; timer callback requests redraw and coalesces repeats until render().
+    const int redrawsBefore = redraw16Requests;
     const size_t timersBefore = registeredTimers.size ();
     const size_t unregBefore = unregisteredTimers.size ();
     suggestedPages.clear ();
@@ -3205,7 +3227,7 @@ void testSixteenScreenV2AndRemoteControls ()
     CHECK (suggestedPages.size () == 1 && suggestedPages.back () == 0);
     const clap_id tid = registeredTimers.back ().first;
 
-    const int redrawsBefore = redraw16Requests;
+    CHECK (redraw16Requests == redrawsBefore + 1); // opening requests the fresh canvas
     timer->on_timer (a.plugin, tid);
     timer->on_timer (a.plugin, tid);
     CHECK (redraw16Requests == redrawsBefore + 1);

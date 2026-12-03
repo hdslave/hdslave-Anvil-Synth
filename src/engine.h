@@ -284,6 +284,20 @@ constexpr double jumpBeats = 1.0 / 16.0;
 // CLAP rounds the place to 2^-31 beats: a move told as exactly a 64th note can read a hair over it.
 constexpr double jumpSlack = 1.0e-9;
 
+struct NoteAddress
+{
+    int key = -1;
+    int channel = -1;
+    int32_t id = -1;
+
+    bool matches (NoteAddress filter) const
+    {
+        return (filter.key < 0 || filter.key == key)
+            && (filter.channel < 0 || filter.channel == channel)
+            && (filter.id < 0 || filter.id == id);
+    }
+};
+
 class Engine
 {
 public:
@@ -320,7 +334,7 @@ public:
         clockedAt = -(int64_t (1) << 40); // no clock played yet
         clockedLoud = false;
         ratchetsLeft = 0;
-        hitKey = -1;
+        hitAddress = {};
         fadeGain = 1.0f, fadeStep = 0.0f, waiting = Waiting {};
         // As a fresh instance's: no hit has fired (one on frame 0 next is no second hit of a frame), no step is
         // held, and the last block's size is forgotten.
@@ -382,16 +396,16 @@ public:
     // pad, read as pad slot and bank (padOf: 16 keys a bank from 36, banks -2 to +3): the slot's step plays (pads 1 to
     // 8 steps 1 to 8, pads 9 to 16 again), an octave up a bank (a pad previews its step). Run off with Notes: Pitch: the
     // voice plays the key, as a step of its own (chromatic, every key its own pitch, as before 0.7).
-    void note (int key, float velocity)
+    void note (int key, float velocity, int channel = 0, int32_t noteId = -1)
     {
         if (knob[ParamId::run] >= 0.5f || knob[ParamId::noteMode] >= 0.5f)
         {
             const PadKey pad = padOf (key);
             const int s = pad.slot & 7;
-            strike (knob[ParamId::pitch1 + s], false, knob[ParamId::velocity1 + s] * velocity, key, pad.bank);
+            strike (knob[ParamId::pitch1 + s], false, knob[ParamId::velocity1 + s] * velocity, { key, channel, noteId }, pad.bank);
         }
         else
-            playKey (key, velocity);
+            playKey (key, velocity, channel, noteId);
     }
 
     // A note plays step `s` at once, at its pitch and velocity (times the note's), without moving the sequence. `key`:
@@ -406,17 +420,25 @@ public:
     // through the routes a step's pitch and velocity take (Seq Pitch Mod, Pitch > Cutoff, Vel > Cutoff ...), not
     // snapped by Quantize; the sequence does not move. The pitch stays within what a step's Pitch knob reaches (+-5
     // octaves: keys 0 to 96; higher keys play as 96), so no route sees more than a step could give it.
-    void playKey (int key, float velocity)
+    void playKey (int key, float velocity, int channel = 0, int32_t noteId = -1)
     {
-        strike (clampf ((float) (key - keyAtKnobs) / (seqPitchOctaves * 12.0f), -1.0f, 1.0f), true, velocity, key);
+        strike (clampf ((float) (key - keyAtKnobs) / (seqPitchOctaves * 12.0f), -1.0f, 1.0f), true, velocity, { key, channel, noteId });
     }
 
-    // A choke (a CLAP note choke; hdslaveOS makes one of its silence for each key played): the hit key `key` played
-    // stops, if it is the one sounding (the sequencer's hits, Trigger's and the page's have no key); key -1, whatever
-    // sounds. MIDI's All Sound Off (CC 120 at 0) is choke (-1).
-    void choke (int key)
+    // A choke matches the sounding hit or a hit queued during the fade. All wildcards also stop internal hits.
+    void choke (int key, int channel = -1, int32_t noteId = -1)
     {
-        if (key < 0 || key == hitKey)
+        const NoteAddress address { key, channel, noteId };
+        if (waiting.due)
+        {
+            if (waiting.address.matches (address))
+            {
+                waiting.due = false;
+                firedAt = ~(uint64_t) 0;
+            }
+            return; // the sounding hit is already fading
+        }
+        if (hitAddress.matches (address))
             stop();
     }
 
@@ -427,6 +449,7 @@ public:
     int currentStep() const { return stepIndex; }
     uint32_t hitCount() const { return played; }
     bool running() const { return playing && knob[ParamId::run] >= 0.5f; }
+    bool needsProcess() const { return running() || ratchetsLeft > 0; }
 
     // The host's transport at the start of a process call of `frames`.
     void transport (bool isPlaying, double beats, double bpm, uint32_t frames)
@@ -659,27 +682,26 @@ private:
     // it). A louder step also decays a little longer.
     void fire() { fireStep (stepIndex, knob[ParamId::velocity1 + stepIndex]); }
 
-    void fireStep (int s, float v, int from = -1) { strike (knob[ParamId::pitch1 + s], false, v, from); }
+    void fireStep (int s, float v, int from = -1) { strike (knob[ParamId::pitch1 + s], false, v, { from }); }
 
     // A hit at `pitch` (a step's Pitch knob, -1..1 for +-5 octaves; `key`: a played key's, which Quantize leaves as it
-    // is) and level `v`; `from`: the MIDI key that struck it (-1: none), for a choke; `octaves`: a step pad's bank, the
-    // octaves it moves the step (after Quantize).
-    void strike (float pitch, bool key, float v, int from, int octaves = 0)
+    // is) and level `v`. The step pad's bank moves the step by `octaves` after Quantize.
+    void strike (float pitch, bool key, float v, NoteAddress address, int octaves = 0)
     {
         // Two steps on one frame (two pads at once, in whatever order the host sends them): the louder plays, whole (its
         // pitch, cutoff and decays as well as its level); on a tie the later.
         if (firedAt == now && v < firedLevel)
             return;
         firedAt = now, firedLevel = v;
-        hitKey = from;
         if (fadeStep != 0.0f)
         {
             // A hit inside a choke's fade waits for its end, 1.5 ms at most: the choke finishes what it stops, and the
             // hit plays whole from silence. Struck at once, it either stepped when the fade ended (to 0.6.5) or, softer
             // than the tail it landed on, left the choked hit ringing at full level (0.6.6). The latest hit waits.
-            waiting = { true, key, pitch, v, octaves };
+            waiting = { true, key, pitch, v, octaves, address };
             return;
         }
+        hitAddress = address;
         hit (pitch, key, v, octaves);
     }
 
@@ -726,8 +748,13 @@ private:
         vcoEg = vcfEg = vcaEg = Envelope {};
         if (! decimator.silent()) // one already silent keeps its count, so the knobs are still taken at once
             decimator.clear();
+        hitAddress = {};
         if (waiting.due)
-            waiting.due = false, hit (waiting.pitch, waiting.key, waiting.level, waiting.octaves);
+        {
+            hitAddress = waiting.address;
+            waiting.due = false;
+            hit (waiting.pitch, waiting.key, waiting.level, waiting.octaves);
+        }
     }
 
     // A decay's multiplier a sample: -60 dB over its time. An attack's charge a sample: at the peak in `seconds`
@@ -895,6 +922,7 @@ private:
         bool key = false;
         float pitch = 0.0f, level = 0.0f;
         int octaves = 0;
+        NoteAddress address;
     } waiting;
     float knob[ParamId::count] {};
     float target[smoothed] {}, smooth[smoothed] {};
@@ -912,7 +940,7 @@ private:
     uint64_t now = 0, ratchetFrom = 0, ratchetNext = 0;
     uint64_t firedAt = ~(uint64_t) 0; // the frame the last step fired on, and its level
     float firedLevel = 0.0f;
-    int hitKey = -1;           // the MIDI key that struck the hit sounding (-1: the sequencer, a button, the page)
+    NoteAddress hitAddress;
     int64_t clockedAt = 0;     // the frame the last step's clock came on
     bool clockedLoud = false;  // and whether that step played
     double ratchetGap = 0.0;

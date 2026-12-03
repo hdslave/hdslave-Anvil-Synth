@@ -303,16 +303,15 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
         {
             // Run on (or Notes: Steps): the step the key names; Run off with Notes: Pitch: the key's pitch.
             const auto* n = reinterpret_cast<const clap_event_note*> (e);
-            if (n->velocity > 0.0 && n->key >= 0 && n->key < 128)
-                p.engine.note (n->key, (float) n->velocity);
+            if (n->port_index == 0 && n->key >= 0 && n->key < 128)
+                p.engine.note (n->key, (float) n->velocity, n->channel, n->note_id);
             break;
         }
         case CLAP_EVENT_NOTE_CHOKE:
         {
-            // A choke (hdslaveOS's silence makes one for each key played; a host's choke group): the hit the key played
-            // stops, fading out in 1.5 ms; key -1, whatever sounds. Anvil plays one hit at a time, so the key says
-            // which (a note off still changes nothing: a hit rings out).
-            p.engine.choke (reinterpret_cast<const clap_event_note*> (e)->key);
+            const auto* n = reinterpret_cast<const clap_event_note*> (e);
+            if (n->port_index == 0 || n->port_index == -1)
+                p.engine.choke (n->key, n->channel, n->note_id);
             break;
         }
         case CLAP_EVENT_MIDI:
@@ -322,7 +321,7 @@ void handle (Plugin& p, const clap_event_header* e, const clap_output_events* ou
             // note is held, no pedal), and no CC moves a value.
             const auto* m = reinterpret_cast<const clap_event_midi*> (e);
             if ((m->data[0] & 0xf0) == 0x90 && m->data[2] > 0)
-                p.engine.note (m->data[1] & 0x7f, (float) (m->data[2] & 0x7f) / 127.0f);
+                p.engine.note (m->data[1] & 0x7f, (float) (m->data[2] & 0x7f) / 127.0f, m->data[0] & 0x0f);
             else if ((m->data[0] & 0xf0) == 0xb0 && (m->data[1] & 0x7f) == 120 && (m->data[2] & 0x7f) == 0)
                 p.engine.choke (-1);
             break;
@@ -725,8 +724,8 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
     }
     p.valuesMoved = false;
     p.framesDone.store (blockStart + (int64_t) frames, std::memory_order_release);
-    // Never "sleep": the sequencer must hear the next Play, which is no event. (Melodee puts an idle instrument to
-    // sleep itself, and the engine skips its own work while the VCA is closed.)
+    if (p.engine.needsProcess() && p.host != nullptr && p.host->request_process != nullptr)
+        p.host->request_process (p.host);
     return CLAP_PROCESS_CONTINUE;
 }
 
@@ -966,6 +965,7 @@ void sixteenV2Open (const void* plugin, uint16_t, uint16_t)
     }
     if (p.hostRemote != nullptr && p.hostRemote->suggest_page != nullptr)
         p.hostRemote->suggest_page (p.host, p.screen16.currentPageId ());
+    askRedraw16 (p);
 }
 
 void sixteenV2Close (const void* plugin)
