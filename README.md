@@ -21,7 +21,7 @@ The full list of synths and drum machines is [hdslave Synths & Drum Machines](ht
 
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). The SP-16 build is [below](#freesp16).
 
-Anvil runs on the Akai MPC Sample under [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.2). It follows the front panel and the normalled signal flow of the Moog DFAM and the Behringer Edge: dual VCOs with linear FM, hard sync, white or pink noise, an overdriving mixer, and a 4-pole low-pass or high-pass ladder, without the patch bay. One modulation control is new: **VCO EG > FM 1-2 Amt**.
+Anvil runs on the Akai MPC Sample under [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.3). It follows the front panel and the normalled signal flow of the Moog DFAM and the Behringer Edge: dual VCOs with linear FM, hard sync, white or pink noise, an overdriving mixer, and a 4-pole low-pass or high-pass ladder, without the patch bay. One modulation control is new: **VCO EG > FM 1-2 Amt**.
 
 The screen uses `melodee.screen/1` on Melodee 0.7 and on hdslaveOS built from it. Open Edit on the plug-in track, or choose PANEL on Stage.
 
@@ -393,7 +393,11 @@ two; a downbeat the loop's end left silent still played, in whole blocks and in 
 change inside a block, the place off its line (up to 0.002 of a quarter either way, also in parts; swing 60's ticks;
 run twice a block; at 127 and 40 BPM: each step once, near its place) and moved back under and over a 64th note,
 Clock Div changed on a downbeat, a button pressed through a flush and one stamped past its
-block; the same output whatever the block size (1, 37,
+block; reports a host refuses (0.11.3; hdslaveOS takes every one and never flushes, a desktop host may refuse when its
+queue is full): a button's release kept and sent again once, as 0 and recordable, without pressing again, a value the
+page set kept and sent again, the latest (the SP-16 page's queued gestures and values sent again in order, as they
+were made), and the plug-in asking to be run again (or flushed, inactive); a button pressed through an inactive flush doing nothing but reporting itself released;
+an inactive flush with no output queue keeping what waits and asking for nothing; the same output whatever the block size (1, 37,
 128, 4096 frames); Trigger, Advance, Run and MIDI notes; Length (a cycle of 3, Advance wrapping in it) and Swing (66 and
 75 %, and a jump between a step's grid line and its late clock); Notes: Steps (notes 36 to 39 and 44, a softer note);
 the pads (with Run on, each of notes 36 to 51 the same, to the bit, as Trigger on its step, with the transport stopped,

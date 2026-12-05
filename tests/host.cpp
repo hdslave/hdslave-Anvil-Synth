@@ -120,30 +120,45 @@ struct Events
     void sort() { std::stable_sort (list.begin(), list.end(), [] (const Any& a, const Any& b) { return a.header.time < b.header.time; }); }
 };
 
-// What the plug-in sends back: parameter values and gestures it changed itself.
+// What the plug-in sends back: parameter values and gestures it changed itself. A host whose queue is full refuses
+// a try_push: `refuseAll` refuses every event, `rejectedParam` the values and gestures of one parameter.
 struct OutEvents
 {
     struct StreamEvent { uint16_t type; clap_id id; double value; uint32_t time; };
     std::vector<std::pair<clap_id, double>> values;
     std::vector<uint32_t> times; // each value's frame in its block
+    std::vector<uint32_t> flags; // each value's event flags
     std::vector<StreamEvent> stream;
+    clap_id rejectedParam = CLAP_INVALID_ID;
+    bool refuseAll = false;
     clap_output_events out { this, [] (const clap_output_events* o, const clap_event_header* h) {
         auto* self = static_cast<OutEvents*> (o->ctx);
+        if (self->refuseAll)
+            return false;
         if (h->space_id == CLAP_CORE_EVENT_SPACE_ID && h->type == CLAP_EVENT_PARAM_VALUE)
         {
             const auto* v = reinterpret_cast<const clap_event_param_value*> (h);
+            if (v->param_id == self->rejectedParam)
+                return false;
             self->values.push_back ({ v->param_id, v->value });
             self->times.push_back (h->time);
+            self->flags.push_back (h->flags);
             self->stream.push_back ({ h->type, v->param_id, v->value, h->time });
         }
         else if (h->space_id == CLAP_CORE_EVENT_SPACE_ID
                  && (h->type == CLAP_EVENT_PARAM_GESTURE_BEGIN || h->type == CLAP_EVENT_PARAM_GESTURE_END))
         {
             const auto* g = reinterpret_cast<const clap_event_param_gesture*> (h);
+            if (g->param_id == self->rejectedParam)
+                return false;
             self->stream.push_back ({ h->type, g->param_id, 0.0, h->time });
         }
         return true;
     } };
+    long count (clap_id id, double value) const
+    {
+        return (long) std::count (values.begin(), values.end(), std::pair<clap_id, double> { id, value });
+    }
 };
 
 // The transport a block hears: Melodee's way, the place at the block's start counted on by its frames.
@@ -3341,6 +3356,250 @@ void testSixteenScreenV2AndRemoteControls ()
     v2->on_close (a.plugin);
 }
 
+// --- Reports a host refuses (0.11.3) -------------------------------------------------------------------------------
+// hdslaveOS and Melodee take every output event and never flush the parameters. A desktop host may refuse a try_push
+// when its queue is full, and flushes an inactive plug-in. What it refused is kept and sent again (the latest value;
+// a button's release always 0, with the flags it had), and the plug-in asks to be run again: request_process when
+// active, request_flush when inactive. An inactive flush with no output queue asks for nothing.
+
+Transport stoppedAt (uint64_t) { return Transport { false, 120.0, 0.0 }; }
+
+// The click patch with its steps told apart by their level: a Trigger shows which step the sequence is on.
+std::vector<std::pair<std::string, double>> leveledSteps (Instance& a)
+{
+    auto patch = clickPatch (a);
+    for (int s = 1; s <= 8; ++s)
+        patch.push_back ({ "Velocity " + std::to_string (s), s / 8.0 });
+    return patch;
+}
+
+// A value set on Melodee's page: the VCO group's 1-2 FM Amt, edited with the wheel (as testScreen does). Its id and
+// value.
+std::pair<clap_id, double> pageEdit (Instance& a, int wheel)
+{
+    const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+    const std::pair<uint32_t, int> inputs[] = { { MELODEE_SCREEN_STEP, 1 }, { MELODEE_SCREEN_WHEEL, 1 }, { MELODEE_SCREEN_PUSH, 0 },
+                                                { MELODEE_SCREEN_WHEEL, wheel } };
+    for (const auto& [kind, value] : inputs)
+    {
+        melodee_screen_input_t e { kind, value, 0 };
+        CHECK (screen->input (a.plugin, &e));
+    }
+    CHECK (std::fabs (a.value ("1-2 FM Amt") - wheel / 128.0) < 1e-6);
+    return { a.id ("1-2 FM Amt"), a.value ("1-2 FM Amt") };
+}
+
+// A button's release the host refused, or that had no queue to go to (a flush without one), is sent again at the next
+// process() or flush, once, as 0 with the same flags; the plug-in asks to be run. The retry never presses again: the
+// output is the same, to the bit, as when the release is taken at once.
+void testButtonReleaseRetry()
+{
+    enum class First { process, flush, noOutput };
+    for (const char* name : { "Trigger", "Advance" })
+        for (First first : { First::process, First::flush, First::noOutput })
+        {
+            std::vector<float> heard[2];
+            for (int refuse = 0; refuse < 2; ++refuse)
+            {
+                Instance a;
+                a.setup (leveledSteps (a));
+                const clap_id button = a.id (name), trigger = a.id ("Trigger");
+                OutEvents out;
+                if (refuse)
+                    out.rejectedParam = button;
+                std::vector<float> l, r;
+                auto play = [&] (uint32_t frames, const std::function<void (uint64_t, uint32_t, Events&)>& events = {}) {
+                    a.render (frames, 128, l, r, stoppedAt, events, &out);
+                    heard[refuse].insert (heard[refuse].end(), l.begin(), l.end());
+                };
+                const int requestsBefore = processRequests;
+                if (first == First::process)
+                    play (128, [&] (uint64_t, uint32_t, Events& e) { e.param (17, button, 1.0); });
+                else
+                {
+                    Events press;
+                    press.param (0, button, 1.0);
+                    a.params->flush (a.plugin, &press.in, first == First::noOutput ? nullptr : &out.out);
+                }
+                if (refuse || first == First::noOutput)
+                    CHECK (processRequests > requestsBefore); // the release waits: run again
+                play (128); // a block (a refusing host still refuses: the release waits on)
+                if (refuse)
+                {
+                    CHECK (out.count (button, 0.0) == 0);
+                    out.rejectedParam = CLAP_INVALID_ID;
+                }
+                Events none;
+                a.params->flush (a.plugin, &none.in, &out.out); // the host has room
+                CHECK (out.count (button, 0.0) == 1);
+                const uint32_t at = ! refuse && first == First::process ? 17u : 0u;
+                for (size_t i = 0; i < out.values.size(); ++i)
+                    if (out.values[i] == std::pair<clap_id, double> { button, 0.0 })
+                        CHECK (out.flags[i] == 0 && out.times[i] == at); // recordable, as when taken at once
+                play (4800);
+                play (128, [&] (uint64_t, uint32_t, Events& e) { e.param (0, trigger, 1.0); }); // the step it is on
+                play (4800);
+                CHECK (out.count (button, 0.0) == (button == trigger ? 2 : 1)); // the retried release went once
+                CHECK (a.value (name) == 0.0);
+            }
+            CHECK (heard[0] == heard[1]);
+            CHECK (peakIn (heard[1], 0, heard[1].size()) > 0.01f);
+            CHECK (onsets (heard[1]).size() == (std::strcmp (name, "Trigger") == 0 ? 2u : 1u));
+        }
+}
+
+// A button pressed through a flush while inactive does nothing, then or later (the engine is not running), but
+// reports itself released as it does when active, so a host's copy never stays pressed. Refused, the release waits
+// for the next flush, which the plug-in asks for. A value below 0.5 is no press, and nothing is reported.
+void testInactiveButtonRelease()
+{
+    for (const char* name : { "Trigger", "Advance" })
+        for (bool refuse : { false, true })
+        {
+            std::vector<float> heard[2];
+            for (int pressed = 0; pressed < 2; ++pressed)
+            {
+                Instance a;
+                a.setup (leveledSteps (a));
+                const clap_id button = a.id (name), trigger = a.id ("Trigger");
+                a.plugin->stop_processing (a.plugin);
+                a.plugin->deactivate (a.plugin);
+                OutEvents out;
+                if (refuse)
+                    out.rejectedParam = button;
+                Events press, none;
+                if (pressed)
+                    press.param (0, button, 1.0);
+                const int flushesBefore = flushes;
+                a.params->flush (a.plugin, &press.in, &out.out);
+                if (refuse && pressed)
+                    CHECK (flushes > flushesBefore && out.values.empty()); // refused: flush again
+                out.rejectedParam = CLAP_INVALID_ID;
+                a.params->flush (a.plugin, &none.in, &out.out);
+                CHECK (out.count (button, 0.0) == pressed);
+                for (size_t i = 0; i < out.values.size(); ++i)
+                    CHECK (out.flags[i] == 0 && out.times[i] == 0);
+                Events soft;
+                soft.param (0, button, 0.25);
+                OutEvents quiet;
+                a.params->flush (a.plugin, &soft.in, &quiet.out);
+                CHECK (quiet.values.empty() && a.value (name) == 0.0);
+                CHECK (a.plugin->activate (a.plugin, a.rate, 1, 4096));
+                CHECK (a.plugin->start_processing (a.plugin));
+                std::vector<float> l, r;
+                for (int part = 0; part < 3; ++part)
+                {
+                    a.render (part == 1 ? 128 : 4800, 128, l, r, stoppedAt, [&] (uint64_t at, uint32_t, Events& e) {
+                        if (part == 1 && at == 0)
+                            e.param (0, trigger, 1.0); // the step it is on
+                    }, &out);
+                    heard[pressed].insert (heard[pressed].end(), l.begin(), l.end());
+                }
+                CHECK (out.count (button, 0.0) == pressed + (button == trigger ? 1 : 0));
+            }
+            CHECK (heard[0] == heard[1]); // the inactive press did not act, then or later
+            CHECK (onsets (heard[1]).size() == 1);
+        }
+}
+
+// An inactive flush with no output queue keeps what waits (a refused release, an inactive press's release, a value the
+// page set) and asks for no flush from inside it: a host that answered with another such flush would loop. The next
+// flush with a queue sends each once.
+void testNullFlushNoLoop()
+{
+    Instance a;
+    const clap_id trigger = a.id ("Trigger"), advance = a.id ("Advance");
+    OutEvents out;
+    out.rejectedParam = trigger;
+    std::vector<float> l, r;
+    a.render (128, 128, l, r, stoppedAt, [&] (uint64_t, uint32_t, Events& e) { e.param (0, trigger, 1.0); }, &out);
+    a.plugin->stop_processing (a.plugin);
+    a.plugin->deactivate (a.plugin);
+    const auto [edited, value] = pageEdit (a, 16);
+    Events none, press;
+    press.param (0, advance, 1.0);
+    const int before = flushes;
+    a.params->flush (a.plugin, &none.in, nullptr);
+    a.params->flush (a.plugin, &press.in, nullptr);
+    a.params->flush (a.plugin, nullptr, nullptr);
+    CHECK (flushes == before);
+    out.rejectedParam = CLAP_INVALID_ID;
+    a.params->flush (a.plugin, &none.in, &out.out);
+    CHECK (out.count (trigger, 0.0) == 1 && out.count (advance, 0.0) == 1 && out.count (edited, value) == 1);
+    a.params->flush (a.plugin, &none.in, &out.out);
+    CHECK (out.values.size() == 3 && flushes == before); // nothing sent twice, nothing more asked
+    CHECK (a.plugin->activate (a.plugin, a.rate, 1, 4096));
+    CHECK (a.plugin->start_processing (a.plugin));
+}
+
+// A value the page set that the host refuses is kept and sent again (once, the latest), and the plug-in asks to be run
+// again, so a host that puts the instrument to sleep still hears it. The SP-16 page's gestures and values, refused,
+// wait in their order and ask the same way.
+void testScreenReportRetry()
+{
+    for (bool active : { true, false })
+    {
+        Instance a;
+        std::vector<float> l, r;
+        if (! active)
+        {
+            a.plugin->stop_processing (a.plugin);
+            a.plugin->deactivate (a.plugin);
+        }
+        OutEvents out;
+        Events none;
+        auto callback = [&] {
+            if (active)
+                a.render (128, 128, l, r, stoppedAt, {}, &out);
+            else
+                a.params->flush (a.plugin, &none.in, &out.out);
+        };
+        int processBefore = 0, flushesBefore = 0;
+        auto mark = [&] { processBefore = processRequests, flushesBefore = flushes; };
+        auto asked = [&] { return active ? processRequests > processBefore : flushes > flushesBefore; };
+        // Melodee's page: refused, then moved again; the host hears the latest value, once.
+        const clap_id edited = pageEdit (a, 16).first;
+        out.rejectedParam = edited;
+        mark();
+        callback();
+        CHECK (asked());
+        CHECK (out.values.empty());
+        melodee_screen_input_t wheel { MELODEE_SCREEN_WHEEL, 16, 0 };
+        const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+        CHECK (screen->input (a.plugin, &wheel));
+        out.rejectedParam = CLAP_INVALID_ID;
+        callback();
+        CHECK ((out.values == std::vector<std::pair<clap_id, double>> { { edited, 0.25 } }));
+        // The SP-16 page: a drag on Cutoff is its gesture's begin, the value and the end.
+        const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 594, 45)); // VCF
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 60, 150));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 60, 118));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 60, 118));
+        const clap_id cutoff = a.id ("Cutoff");
+        out.stream.clear();
+        out.refuseAll = true;
+        mark();
+        callback();
+        CHECK (asked());
+        CHECK (out.stream.empty());
+        out.refuseAll = false;
+        callback();
+        CHECK (out.stream.size() == 3);
+        if (out.stream.size() == 3)
+        {
+            CHECK (out.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && out.stream[0].id == cutoff);
+            CHECK (out.stream[1].type == CLAP_EVENT_PARAM_VALUE && out.stream[1].id == cutoff && out.stream[1].value == a.value ("Cutoff"));
+            CHECK (out.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && out.stream[2].id == cutoff);
+        }
+        if (! active)
+        {
+            CHECK (a.plugin->activate (a.plugin, a.rate, 1, 4096));
+            CHECK (a.plugin->start_processing (a.plugin));
+        }
+    }
+}
+
 int main (int argc, char** argv)
 {
     if (argc < 3)
@@ -3391,6 +3650,10 @@ int main (int argc, char** argv)
     testDrumMap (argv[1]);
     testChokes();
     testRobustness();
+    testButtonReleaseRetry();
+    testInactiveButtonRelease();
+    testNullFlushNoLoop();
+    testScreenReportRetry();
     testExtremes();
     demos (argv[2]);
     entry->deinit();
