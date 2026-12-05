@@ -377,8 +377,8 @@ Instructions a 128-frame block takes, from `tools/bench.sh` (callgrind):
 
 | Case | Instructions | Share of one A55 core at 1 instruction a cycle |
 |---|---|---|
-| Everything busy (FM, its envelope, sync, pink noise on the cutoff, resonance, the VCA never closing) | about 92,900 | 1.9 % |
-| A short percussive pattern | about 86,400 | 1.8 % |
+| Everything busy (FM, its envelope, sync, pink noise on the cutoff, resonance, the VCA never closing) | about 97,400 | 2.0 % |
+| A short percussive pattern | about 90,700 | 1.9 % |
 | Stopped | about 600 | 0.01 % |
 
 While the VCA is closed between hits the oscillators and filter are skipped. The voice's two samples a frame, and the
