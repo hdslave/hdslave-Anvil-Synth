@@ -27,6 +27,10 @@ The screen uses `melodee.screen/1` on Melodee 0.7 and on hdslaveOS built from it
 
 The 8-step pitch and velocity sequencer has a variable Length and follows the host's swing. Steps land on the beat while the transport is playing, stop when it stops, and follow a jump in the song. On **hdslaveOS**, Anvil draws its own step bars and velocities on the MPC Sample (see [The screen](#the-screen)).
 
+## Donate
+
+If you'd like to support the work on these plug-ins, you can donate at [ko-fi.com/hdslave](https://ko-fi.com/hdslave).
+
 ## hdslave plug-in license
 
 You may use these plug-ins to make, perform, record and sell music, including paid client work, without royalties or credit to hdslave. You may share complete, unchanged official releases for free with their notices intact. Selling the software, including it in a paid product or subscription, or distributing a modified version requires prior written permission from hdslave. Third-party components keep their own licenses. [Full plug-in license](LICENSE.txt).
