@@ -321,6 +321,16 @@ public:
         moving = false;
     }
 
+    // A state or preset loaded: the knobs' sound is taken at once, with no glide across the load (the host
+    // activates, then loads; a load over a ringing hit settles the same way).
+    void settle()
+    {
+        retarget();
+        for (int i = 0; i < smoothed; ++i)
+            smooth[i] = target[i];
+        moving = false;
+    }
+
     // A parameter's value, from the frame the next render starts.
     void set (uint32_t id, float v)
     {

@@ -118,7 +118,8 @@ last it took. So a page edit still waiting when a load starts cannot let a block
 settle either. A test build with a hook runs a block at each step of a load (one partway through its values), with and
 without a page value waiting, and finds the same output, to the bit, as when that block runs before the load or after
 it (with a value waiting, possibly before that value too). Every fingerprint hash holds; 0.11.5 has not been run on
-the MPC or the SP-16.
+the MPC or the SP-16. The desktop build (`mac-clap/`, its 0.5.7) has the same fix, and settles a load as this build
+has since 0.6.2: until then a load there never settled.
 
 ## freesp16
 
