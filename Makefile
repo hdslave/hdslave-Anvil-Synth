@@ -5,6 +5,8 @@
 #                   (tests/fingerprint.cpp: the output to the bit, against tests/fingerprint.txt)
 #   make bench      build/bench: renders a busy pattern; tools/bench.sh counts its instructions
 #   make sanitize   the tests and the fingerprint's scenarios under AddressSanitizer and UBSan (build/asan)
+# The host tests also load build/test/Anvil-loadhook.clap, the plug-in with a test hook in its loads (never shipped;
+# kept out of build/ itself, where the shipped builds are).
 CXX ?= g++
 OUT := build
 WARN := -Wall -Wextra -Werror
@@ -26,6 +28,11 @@ $(OUT)/Anvil.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) $(SOURCES) $(LDFLAGS) -o $@
 
+# The same plug-in with a hook at each step of a load (HDSLAVE_LOAD_HOOK), for one host test only: never shipped.
+$(OUT)/test/Anvil-loadhook.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
+	@mkdir -p $(OUT)/test
+	$(CXX) $(CXXFLAGS) -DHDSLAVE_LOAD_HOOK $(SOURCES) $(LDFLAGS) -o $@
+
 $(OUT)/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h third_party/sp16plugins/sixteen/screen.h third_party/sp16plugins/sixteen/screen-v1.h Makefile
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -ldl -o $@
@@ -34,8 +41,8 @@ $(OUT)/fingerprint: tests/fingerprint.cpp tests/fingerprint_scenarios.h tests/re
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include tests/fingerprint.cpp -ldl -o $@
 
-test: $(OUT)/Anvil.clap $(OUT)/host $(OUT)/fingerprint
-	$(OUT)/host $(OUT)/Anvil.clap $(OUT)
+test: $(OUT)/Anvil.clap $(OUT)/test/Anvil-loadhook.clap $(OUT)/host $(OUT)/fingerprint
+	$(OUT)/host $(OUT)/Anvil.clap $(OUT) $(OUT)/test/Anvil-loadhook.clap
 	$(OUT)/fingerprint $(OUT)/Anvil.clap tests/fingerprint.txt > /dev/null
 
 # The sound's hashes after a change meant to change the sound (see tests/fingerprint.cpp).
@@ -57,9 +64,10 @@ SAN_ENV := ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stac
 sanitize:
 	@mkdir -p $(OUT)/asan
 	$(CXX) $(subst -O3,-O1,$(CXXFLAGS)) $(SAN) $(SOURCES) -shared -Wl,--version-script=src/exports.map -o $(OUT)/asan/Anvil.clap
+	$(CXX) $(subst -O3,-O1,$(CXXFLAGS)) $(SAN) -DHDSLAVE_LOAD_HOOK $(SOURCES) -shared -Wl,--version-script=src/exports.map -o $(OUT)/asan/Anvil-loadhook.clap
 	$(CXX) -std=c++17 -O1 $(WARN) $(SAN) -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -ldl -o $(OUT)/asan/host
 	$(CXX) -std=c++17 -O1 $(WARN) $(SAN) -Ithird_party/clap/include tests/fingerprint.cpp -ldl -o $(OUT)/asan/fingerprint
-	$(SAN_ENV) $(OUT)/asan/host $(OUT)/asan/Anvil.clap $(OUT)/asan
+	$(SAN_ENV) $(OUT)/asan/host $(OUT)/asan/Anvil.clap $(OUT)/asan $(OUT)/asan/Anvil-loadhook.clap
 	@$(SAN_ENV) $(OUT)/asan/fingerprint $(OUT)/asan/Anvil.clap tests/fingerprint.txt > $(OUT)/asan/fingerprint.log 2>&1; \
 	    rc=$$?; if [ $$rc -gt 1 ]; then cat $(OUT)/asan/fingerprint.log; exit $$rc; fi; \
 	    ran=$$(grep -Ec '^[a-z0-9-]+ [0-9a-f]{16}$$' $(OUT)/asan/fingerprint.log); want=$$(grep -c '' tests/fingerprint.txt); \
@@ -81,6 +89,10 @@ $(OUT)/Anvil-sp16.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 	@mkdir -p $(OUT)
 	$(SP16_CXX) $(SP16_CXXFLAGS) $(SOURCES) $(LDFLAGS) -o $@
 
+$(OUT)/sp16/Anvil-loadhook.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
+	@mkdir -p $(OUT)/sp16
+	$(SP16_CXX) $(SP16_CXXFLAGS) -DHDSLAVE_LOAD_HOOK $(SOURCES) $(LDFLAGS) -o $@
+
 # The host tests on the device object, under qemu-arm as a Cortex-A9 with the toolchain's glibc 2.13 sysroot, also in
 # sp16-toolchain:gcc11-egl. The test program links libstdc++ statically: the sysroot's is older than GCC 11's.
 # Pictures go to build/sp16/.
@@ -88,6 +100,6 @@ $(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h
 	@mkdir -p $(OUT)/sp16
 	$(SP16_CXX) -std=c++17 -O2 $(WARN) -Wno-psabi -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -static-libstdc++ -static-libgcc -ldl -o $@
 
-sp16-test: $(OUT)/Anvil-sp16.clap $(OUT)/sp16/host
+sp16-test: $(OUT)/Anvil-sp16.clap $(OUT)/sp16/Anvil-loadhook.clap $(OUT)/sp16/host
 	sp16-check-glibc $(OUT)/Anvil-sp16.clap
-	qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot $(OUT)/sp16/host $(OUT)/Anvil-sp16.clap $(OUT)/sp16
+	qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot $(OUT)/sp16/host $(OUT)/Anvil-sp16.clap $(OUT)/sp16 $(OUT)/sp16/Anvil-loadhook.clap

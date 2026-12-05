@@ -2,7 +2,8 @@
 // the host's transport (timing to the sample, stop, restart, jumps, a loop that wraps inside a block), the same
 // output whatever the block size, the buttons, MIDI triggering, a softer step in a louder one's attack and bounded
 // output at extreme settings. Writes demo renders as WAV files into the output folder.
-//   host Anvil.clap OUT_FOLDER
+//   host Anvil.clap OUT_FOLDER Anvil-loadhook.clap
+// (the third: the plug-in built with HDSLAVE_LOAD_HOOK, for testBlockInsideLoad)
 #include "wav.h"
 #include "png.h"
 #include "../src/melodee_screen.h"
@@ -47,10 +48,16 @@ std::vector<clap_id> unregisteredTimers;
 // marked dirty); every other test runs without it, as before.
 bool offerHostState = false;
 int stateMarks = 0;
+// The hook a test build of the plug-in (HDSLAVE_LOAD_HOOK) calls at each step of a load: `loadPoint` runs there.
+std::function<void (int)> loadPoint;
+struct LoadHook { void (*point) (const clap_host*, int step); };
+const LoadHook loadHook { [] (const clap_host*, int step) { if (loadPoint) loadPoint (step); } };
+
 const void* hostExtension (const clap_host*, const char* id)
 {
     static const clap_host_state hostState { [] (const clap_host*) { ++stateMarks; } };
     if (offerHostState && std::strcmp (id, CLAP_EXT_STATE) == 0) return &hostState;
+    if (std::strcmp (id, "hdslave.test.load-point") == 0) return &loadHook;
     static const clap_host_log log { [] (const clap_host*, clap_log_severity s, const char* m) { std::printf ("  [plug-in log %d] %s\n", (int) s, m); } };
     static const clap_host_params params { [] (const clap_host*, clap_param_rescan_flags f) {
                                                rescans += (f & CLAP_PARAM_RESCAN_VALUES) != 0;
@@ -601,6 +608,86 @@ bool loadState (Instance& a, const std::vector<uint8_t>& bytes)
         return (int64_t) k;
     } };
     return a.state->load (a.plugin, &is);
+}
+
+// A block that runs while a state loads, between two of the main thread's steps (as the audio thread may), hears the
+// whole load, settled, or none of it: that block and every one after it are the same, to the bit, as with the load
+// just before it or just after it. Before 0.11.4 a block after the load published its values but before it asked for
+// the settle took them gliding, and the settle came a block late. The hook build runs a block at each step. Then again
+// with a value the page set still waiting when the load starts: the block takes the load whole, or that value alone,
+// or nothing yet (the value and the load both at the next block); before 0.11.4 the waiting value let a block take the
+// loaded values with no settle.
+void testBlockInsideLoad (const clap_plugin_factory* hooked)
+{
+    const auto* shipped = factory;
+    factory = hooked;
+    const auto stopped = [] (uint64_t) { return Transport { false, 120.0, 0.0 }; };
+    std::vector<uint8_t> state; // far from what plays: quiet, open, ringing filter, short
+    {
+        Instance s;
+        s.setup ({ { "Volume", 0.05 }, { "Cutoff", 1.0 }, { "Resonance", 0.8 }, { "VCA Decay", 0.1 } });
+        state = saveState (s);
+    }
+    for (const bool waiting : { false, true })
+    {
+        // `where` -1: the load, then the blocks; -2: a block, the load, the rest; -3: a block before the page edit
+        // too; else a block at that step of the load.
+        auto run = [&] (int where, int* steps)
+        {
+            Instance a;
+            std::vector<float> heard, l, r;
+            a.render (1024, 128, l, r, stopped, [&] (uint64_t at, uint32_t, Events& e) {
+                if (at == 0) a.set (e, "Trigger", 1.0);
+            });
+            auto block = [&] {
+                a.render (128, 128, l, r, stopped);
+                heard.insert (heard.end(), l.begin(), l.end());
+                heard.insert (heard.end(), r.begin(), r.end());
+            };
+            if (where == -3)
+                block();
+            if (waiting) // the page's VCO group, its 1-2 FM Amt turned up with the wheel (as pageEdit does)
+            {
+                const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+                const std::pair<uint32_t, int> inputs[] = { { MELODEE_SCREEN_STEP, 1 }, { MELODEE_SCREEN_WHEEL, 1 },
+                                                            { MELODEE_SCREEN_PUSH, 0 }, { MELODEE_SCREEN_WHEEL, 64 } };
+                for (const auto& [kind, value] : inputs)
+                {
+                    melodee_screen_input_t e { kind, value, 0 };
+                    CHECK (screen->input (a.plugin, &e));
+                }
+            }
+            if (where == -2)
+                block();
+            loadPoint = [&] (int step) {
+                if (steps != nullptr) *steps = std::max (*steps, step);
+                if (step == where) block();
+            };
+            CHECK (loadState (a, state));
+            loadPoint = nullptr;
+            if (where == -1)
+                block();
+            for (int i = 0; i < 24; ++i)
+                block();
+            return heard;
+        };
+        int steps = 0;
+        const auto loadFirst = run (-1, &steps), blockFirst = run (-2, nullptr), blockBefore = run (-3, nullptr);
+        CHECK (steps == 5);
+        CHECK (loadFirst != blockFirst);
+        CHECK (waiting == (blockBefore != blockFirst) && loadFirst != blockBefore);
+        for (int step = 1; step <= steps; ++step)
+        {
+            const auto heard = run (step, nullptr);
+            const bool whole = heard == loadFirst, none = heard == blockFirst, held = heard == blockBefore;
+            if (! whole && ! none && ! held)
+                std::printf ("  a block at step %d of %d of a load%s heard part of it\n", step, steps, waiting ? " (a value waiting)" : "");
+            CHECK (whole || none || held);
+            CHECK (step != 1 || none);
+            CHECK (step != steps || whole);
+        }
+    }
+    factory = shipped;
 }
 
 // A preset 0.9.0 or 0.10.0 took out, loaded as a state of its released values (tests/retired_presets.h): what loading
@@ -3753,6 +3840,22 @@ int main (int argc, char** argv)
     testScreenReportRetry();
     testExtremes();
     demos (argv[2]);
+    if (argc > 3)
+    {
+        void* hookLibrary = dlopen (argv[3], RTLD_NOW | RTLD_LOCAL);
+        const auto* hookEntry = hookLibrary ? static_cast<const clap_plugin_entry*> (dlsym (hookLibrary, "clap_entry")) : nullptr;
+        CHECK (hookEntry != nullptr && hookEntry->init (argv[3]));
+        if (hookEntry != nullptr)
+        {
+            testBlockInsideLoad (static_cast<const clap_plugin_factory*> (hookEntry->get_factory (CLAP_PLUGIN_FACTORY_ID)));
+            hookEntry->deinit();
+        }
+    }
+    else
+    {
+        std::printf ("FAIL no load-hook build given (the third argument)\n");
+        ++failures;
+    }
     entry->deinit();
     std::printf ("%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

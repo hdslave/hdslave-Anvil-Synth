@@ -109,6 +109,17 @@ removed, renamed or added preset lands on a different preset than it did in 0.9.
 paired `GESTURE_BEGIN` / `PARAM_VALUE` / `GESTURE_END` output events for touch drags on the SP-16 screen. The engine,
 presets, parameters, saved state and MPC page are untouched (every fingerprint hash holds).
 
+0.11.5 makes a block that runs while a state or preset loads take the whole load, settled, or none of it, on the MPC
+and the SP-16. A preset picked while a track plays loads on the main thread as the audio thread runs blocks. Up to
+0.11.4 a block that came after the load wrote its values but before it asked for the settle took them gliding, and the
+settle came a block late. Now a load writes its values while a count is odd and makes it even after them; a block
+takes them only from an even count that did not move while it read them, and settles when that count is newer than the
+last it took. So a page edit still waiting when a load starts cannot let a block take the loaded values without their
+settle either. A test build with a hook runs a block at each step of a load (one partway through its values), with and
+without a page value waiting, and finds the same output, to the bit, as when that block runs before the load or after
+it (with a value waiting, possibly before that value too). Every fingerprint hash holds; 0.11.5 has not been run on
+the MPC or the SP-16.
+
 ## freesp16
 
 A 32-bit ARM build for [freesp16](https://freesp16.github.io/) and [hdslaveOS-16](https://github.com/hdslave/hdslaveOS-16) on the SP-16. The host keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them through `org.sixteen.screen/2` (with dirty rectangles, `request_redraw` and optional `clap.timer-support`) and exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page`, keeping `org.sixteen.screen/1` beside it for v1 hosts. STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
@@ -397,7 +408,8 @@ That builds `build/Anvil-sp16.clap`, checks its glibc symbol versions and runs `
 with the pictures of both pages in `build/sp16/`.
 
 The tests load the plug-in through the CLAP API and check: description and ports; every parameter's range, text and
-default; state save and load; the presets as preset discovery lists them and preset-load loads them; step timing to the frame at 44.1, 48 and 96 kHz and two tempos; stop, restart, jumps,
+default; state save and load, and a block run at each step of a load (a test build's hook, 0.11.5) taking the whole
+load, settled, or none of it, to the bit, also with a page value still waiting; the presets as preset discovery lists them and preset-load loads them; step timing to the frame at 44.1, 48 and 96 kHz and two tempos; stop, restart, jumps,
 a host without a song position; a loop wrapping inside a block and told a block late (one hit on the downbeat, not
 two; a downbeat the loop's end left silent still played, in whole blocks and in Melodee's smaller parts), a tempo
 change inside a block, the place off its line (up to 0.002 of a quarter either way, also in parts; swing 60's ticks;
