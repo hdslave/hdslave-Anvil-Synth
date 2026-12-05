@@ -10,7 +10,7 @@
 #include <strings.h>
 
 #ifndef ANVIL_VERSION
-#define ANVIL_VERSION "0.5.5"
+#define ANVIL_VERSION "0.5.6"
 #endif
 
 namespace anvil

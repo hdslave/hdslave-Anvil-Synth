@@ -1,5 +1,7 @@
 #include <clap/clap.h>
+#include "../src/melodee_screen.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -44,6 +46,7 @@ struct StrictHostCtx
     int presetLoadedCalls = 0;
     int stateDirtyCalls = 0;
     int callbackRequests = 0;
+    int processRequests = 0;
     clap_id openGesture = CLAP_INVALID_ID;
     uint32_t lastOutTime = 0;
     int bareParamValues = 0;
@@ -119,7 +122,11 @@ const void* CLAP_ABI hostGetExtension (const clap_host_t* h, const char* id)
     return nullptr;
 }
 void CLAP_ABI hostRequestRestart (const clap_host_t* h) { checkHostPtr (h, "host.request_restart"); }
-void CLAP_ABI hostRequestProcess (const clap_host_t* h) { checkHostPtr (h, "host.request_process"); }
+void CLAP_ABI hostRequestProcess (const clap_host_t* h)
+{
+    checkHostPtr (h, "host.request_process");
+    ++static_cast<StrictHostCtx*> (h->host_data)->processRequests;
+}
 void CLAP_ABI hostRequestCallback (const clap_host_t* h)
 {
     checkHostPtr (h, "host.request_callback");
@@ -219,6 +226,377 @@ std::string resolveBinaryPath (const std::string& clapPath, std::string& baseOut
 #else
     return clapPath;
 #endif
+}
+
+// Reports a host refuses ------------------------------------------------------------------------------------------
+// A host whose output queue is full refuses a try_push, and hosts flush an inactive plug-in. What it refused is sent
+// again at the next process() or flush (a button's release as 0, recordable), and the plug-in asks to be run again:
+// request_process when active, request_flush when inactive. An inactive flush with no output queue asks for nothing
+// (a host answering it with another such flush would loop).
+
+int reportFailures = 0;
+#define EXPECT(c) do { if (! (c)) { ++reportFailures; std::fprintf (stderr, "FAIL: %s:%d  %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+// The host's output queue: it takes values and gestures, or refuses every event (refuseAll) or one parameter's.
+struct ReportOut
+{
+    struct Value { clap_id id; double value; uint32_t flags, time; };
+    clap_id rejected = CLAP_INVALID_ID;
+    bool refuseAll = false;
+    std::vector<Value> values;
+    static bool CLAP_ABI push (const clap_output_events_t* l, const clap_event_header_t* h)
+    {
+        auto* self = static_cast<ReportOut*> (l->ctx);
+        if (self->refuseAll)
+            return false;
+        if (h->space_id != CLAP_CORE_EVENT_SPACE_ID)
+            return true;
+        if (h->type == CLAP_EVENT_PARAM_VALUE)
+        {
+            const auto* v = reinterpret_cast<const clap_event_param_value_t*> (h);
+            if (v->param_id == self->rejected)
+                return false;
+            self->values.push_back ({ v->param_id, v->value, h->flags, h->time });
+        }
+        else if (h->type == CLAP_EVENT_PARAM_GESTURE_BEGIN || h->type == CLAP_EVENT_PARAM_GESTURE_END)
+            return reinterpret_cast<const clap_event_param_gesture_t*> (h)->param_id != self->rejected;
+        return true;
+    }
+    clap_output_events_t list { this, push };
+    int count (clap_id id, double value) const
+    {
+        int n = 0;
+        for (const auto& v : values)
+            n += v.id == id && v.value == value;
+        return n;
+    }
+};
+
+struct ParamEvents
+{
+    std::vector<clap_event_param_value_t> list;
+    static uint32_t CLAP_ABI size (const clap_input_events_t* l) { return uint32_t (static_cast<const ParamEvents*> (l->ctx)->list.size()); }
+    static const clap_event_header_t* CLAP_ABI get (const clap_input_events_t* l, uint32_t i)
+    {
+        return &static_cast<const ParamEvents*> (l->ctx)->list[i].header;
+    }
+    clap_input_events_t in { this, size, get };
+    void param (uint32_t time, clap_id id, double value)
+    {
+        clap_event_param_value_t e {};
+        e.header = { sizeof (e), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
+        e.param_id = id;
+        e.note_id = -1, e.port_index = -1, e.channel = -1, e.key = -1;
+        e.value = value;
+        list.push_back (e);
+    }
+};
+
+// One instance on its own strict host, active and processing, stopped transport.
+struct ReportPlugin
+{
+    StrictHostCtx ctx {};
+    clap_host_t host { CLAP_VERSION, &ctx, "hdslave-strict-host", "hdslave", "", "1.0.0",
+                       hostGetExtension, hostRequestRestart, hostRequestProcess, hostRequestCallback };
+    const clap_plugin_t* plug = nullptr;
+    const clap_plugin_params_t* params = nullptr;
+    bool active = false;
+    ReportPlugin (const clap_plugin_factory_t* factory, const char* id)
+    {
+        ctx.expectedHost = &host;
+        plug = factory->create_plugin (factory, &host, id);
+        EXPECT (plug && plug->init (plug));
+        params = plug ? static_cast<const clap_plugin_params_t*> (plug->get_extension (plug, CLAP_EXT_PARAMS)) : nullptr;
+        EXPECT (params != nullptr);
+        activate();
+    }
+    ReportPlugin (const ReportPlugin&) = delete;
+    ~ReportPlugin()
+    {
+        if (! plug) return;
+        deactivate();
+        plug->destroy (plug);
+    }
+    bool ok() const { return plug && params; }
+    void activate()
+    {
+        active = plug->activate (plug, 48000.0, 1, 512) && plug->start_processing (plug);
+        EXPECT (active);
+    }
+    void deactivate()
+    {
+        if (! active) return;
+        plug->stop_processing (plug);
+        plug->deactivate (plug);
+        active = false;
+    }
+    clap_id id (const char* name) const
+    {
+        for (uint32_t i = 0; i < params->count (plug); ++i)
+        {
+            clap_param_info_t info {};
+            if (params->get_info (plug, i, &info) && std::strcmp (info.name, name) == 0)
+                return info.id;
+        }
+        ++reportFailures;
+        std::fprintf (stderr, "FAIL: no parameter named %s\n", name);
+        return CLAP_INVALID_ID;
+    }
+    double value (clap_id id) const
+    {
+        double v = -1.0;
+        params->get_value (plug, id, &v);
+        return v;
+    }
+    // `frames` (a multiple of 256) in blocks of 256: the events go to the first block. Appends the left channel.
+    void process (uint32_t frames, std::vector<float>& heard, const ParamEvents* events, ReportOut& out)
+    {
+        static ParamEvents none;
+        float l[256], r[256];
+        float* outs[2] = { l, r };
+        clap_audio_buffer_t buffer { outs, nullptr, 2, 0, 0 };
+        for (uint32_t done = 0; done < frames; done += 256)
+        {
+            clap_process_t proc {};
+            proc.steady_time = -1;
+            proc.frames_count = 256;
+            proc.audio_outputs = &buffer;
+            proc.audio_outputs_count = 1;
+            proc.in_events = done == 0 && events ? &events->in : &none.in;
+            proc.out_events = &out.list;
+            plug->process (plug, &proc);
+            heard.insert (heard.end(), l, l + 256);
+        }
+    }
+    void flush (const ParamEvents* events, ReportOut* out)
+    {
+        static ParamEvents none;
+        params->flush (plug, events ? &events->in : &none.in, out ? &out->list : nullptr);
+    }
+    // Steps told apart by their level: a Trigger shows which step the sequence is on.
+    void levelSteps()
+    {
+        ParamEvents e;
+        for (int s = 1; s <= 8; ++s)
+            e.param (0, id (("Velocity " + std::to_string (s)).c_str()), s / 8.0);
+        ReportOut out;
+        std::vector<float> ignored;
+        process (256, ignored, &e, out);
+    }
+};
+
+float peakOf (const std::vector<float>& x)
+{
+    float m = 0.0f;
+    for (float v : x)
+        m = std::max (m, std::fabs (v));
+    return m;
+}
+
+// A button's release the host refused, or that had no queue to go to (a flush without one), is sent again at the next
+// process() or flush, once, as 0 with the same flags; the plug-in asks to be run. The retry never presses again: the
+// output is the same, to the bit, as when the release is taken at once.
+void testButtonReleaseRetry (const clap_plugin_factory_t* factory, const char* pluginId)
+{
+    enum class First { process, flush, noOutput };
+    for (const char* name : { "Trigger", "Advance" })
+        for (First first : { First::process, First::flush, First::noOutput })
+        {
+            std::vector<float> heard[2];
+            for (int refuse = 0; refuse < 2; ++refuse)
+            {
+                ReportPlugin a (factory, pluginId);
+                if (! a.ok()) return;
+                a.levelSteps();
+                const clap_id button = a.id (name), trigger = a.id ("Trigger");
+                ReportOut out;
+                if (refuse)
+                    out.rejected = button;
+                ParamEvents press;
+                press.param (first == First::process ? 17 : 0, button, 1.0);
+                const int requestsBefore = a.ctx.processRequests;
+                if (first == First::process)
+                    a.process (256, heard[refuse], &press, out);
+                else
+                    a.flush (&press, first == First::noOutput ? nullptr : &out);
+                if (refuse || first == First::noOutput)
+                    EXPECT (a.ctx.processRequests > requestsBefore); // the release waits: run again
+                a.process (256, heard[refuse], nullptr, out); // a refusing host still refuses: the release waits on
+                if (refuse)
+                {
+                    EXPECT (out.count (button, 0.0) == 0);
+                    out.rejected = CLAP_INVALID_ID;
+                }
+                a.flush (nullptr, &out); // the host has room
+                EXPECT (out.count (button, 0.0) == 1);
+                const uint32_t at = ! refuse && first == First::process ? 17u : 0u;
+                for (const auto& v : out.values)
+                    if (v.id == button && v.value == 0.0)
+                        EXPECT (v.flags == 0 && v.time == at); // recordable, as when taken at once
+                a.process (4864, heard[refuse], nullptr, out);
+                ParamEvents again;
+                again.param (0, trigger, 1.0); // the step it is on
+                a.process (4864, heard[refuse], &again, out);
+                EXPECT (out.count (button, 0.0) == (button == trigger ? 2 : 1)); // the retried release went once
+                EXPECT (a.value (button) == 0.0);
+            }
+            EXPECT (heard[0] == heard[1]);
+            EXPECT (peakOf (heard[1]) > 0.01f);
+        }
+}
+
+// A button pressed through a flush while inactive does nothing, then or later (the engine is not running), but reports
+// itself released as it does when active, so a host's copy never stays pressed. Refused, the release waits for the
+// next flush, which the plug-in asks for. A value below 0.5 is no press, and nothing is reported.
+void testInactiveButtonRelease (const clap_plugin_factory_t* factory, const char* pluginId)
+{
+    for (const char* name : { "Trigger", "Advance" })
+        for (bool refuse : { false, true })
+        {
+            std::vector<float> heard[2];
+            for (int pressed = 0; pressed < 2; ++pressed)
+            {
+                ReportPlugin a (factory, pluginId);
+                if (! a.ok()) return;
+                a.levelSteps();
+                const clap_id button = a.id (name), trigger = a.id ("Trigger");
+                a.deactivate();
+                ReportOut out;
+                if (refuse)
+                    out.rejected = button;
+                ParamEvents press;
+                if (pressed)
+                    press.param (0, button, 1.0);
+                const int flushesBefore = a.ctx.flushRequests;
+                a.flush (&press, &out);
+                if (refuse && pressed)
+                    EXPECT (a.ctx.flushRequests > flushesBefore && out.values.empty()); // refused: flush again
+                out.rejected = CLAP_INVALID_ID;
+                a.flush (nullptr, &out);
+                EXPECT (out.count (button, 0.0) == pressed);
+                for (const auto& v : out.values)
+                    EXPECT (v.flags == 0 && v.time == 0);
+                ParamEvents soft;
+                soft.param (0, button, 0.25);
+                ReportOut quiet;
+                a.flush (&soft, &quiet);
+                EXPECT (quiet.values.empty() && a.value (button) == 0.0);
+                a.activate();
+                ParamEvents again;
+                again.param (0, trigger, 1.0); // the step it is on
+                a.process (4864, heard[pressed], nullptr, out);
+                a.process (4864, heard[pressed], &again, out);
+                EXPECT (out.count (button, 0.0) == pressed + (button == trigger ? 1 : 0));
+            }
+            EXPECT (heard[0] == heard[1]); // the inactive press did not act, then or later
+            EXPECT (peakOf (heard[1]) > 0.01f);
+        }
+}
+
+// An inactive flush with no output queue keeps what waits (a refused release, an inactive press's release) and asks
+// for no flush from inside it. The next flush with a queue sends each once.
+void testNullFlushNoLoop (const clap_plugin_factory_t* factory, const char* pluginId)
+{
+    ReportPlugin a (factory, pluginId);
+    if (! a.ok()) return;
+    const clap_id trigger = a.id ("Trigger"), advance = a.id ("Advance");
+    ReportOut out;
+    out.rejected = trigger;
+    ParamEvents press, pressAdvance;
+    press.param (0, trigger, 1.0);
+    pressAdvance.param (0, advance, 1.0);
+    std::vector<float> heard;
+    a.process (256, heard, &press, out);
+    a.deactivate();
+    const int before = a.ctx.flushRequests;
+    a.flush (nullptr, nullptr);
+    a.flush (&pressAdvance, nullptr);
+    EXPECT (a.ctx.flushRequests == before);
+    out.rejected = CLAP_INVALID_ID;
+    a.flush (nullptr, &out);
+    EXPECT (out.count (trigger, 0.0) == 1 && out.count (advance, 0.0) == 1);
+    a.flush (nullptr, &out);
+    EXPECT (out.values.size() == 2 && a.ctx.flushRequests == before); // nothing sent twice, nothing more asked
+}
+
+// The plug-in inside the desktop shell (its entry is exported beside clap_entry on macOS): a value its Melodee page
+// set that the host refuses is kept and sent again (once, the latest), and the plug-in asks to be run again; with no
+// queue, an inactive flush keeps it and asks for nothing.
+void testScreenReportRetry (const clap_plugin_entry_t* inner, const char* path, const char* pluginId)
+{
+    if (! inner || ! inner->init (path))
+    {
+        std::printf ("SKIP  page report tests: the inner plug-in's entry is not exported here\n");
+        return;
+    }
+    const auto* factory = static_cast<const clap_plugin_factory_t*> (inner->get_factory (CLAP_PLUGIN_FACTORY_ID));
+    EXPECT (factory != nullptr);
+    if (! factory) return;
+    for (bool active : { true, false })
+    {
+        ReportPlugin a (factory, pluginId);
+        if (! a.ok()) return;
+        const auto* screen = static_cast<const melodee_screen_t*> (a.plug->get_extension (a.plug, MELODEE_SCREEN_CLAP));
+        EXPECT (screen != nullptr);
+        if (! screen) return;
+        if (! active)
+            a.deactivate();
+        // The VCO group's second row, edited with the wheel: whichever value moved.
+        std::vector<double> before;
+        for (uint32_t i = 0; i < a.params->count (a.plug); ++i)
+        {
+            clap_param_info_t info {};
+            a.params->get_info (a.plug, i, &info);
+            before.push_back (a.value (info.id));
+        }
+        auto in = [&] (uint32_t kind, int value) { melodee_screen_input_t e { kind, value, 0 }; return screen->input (a.plug, &e); };
+        EXPECT (in (MELODEE_SCREEN_STEP, 1) && in (MELODEE_SCREEN_WHEEL, 1) && in (MELODEE_SCREEN_PUSH, 0) && in (MELODEE_SCREEN_WHEEL, 16));
+        clap_id edited = CLAP_INVALID_ID;
+        int moved = 0;
+        for (uint32_t i = 0; i < a.params->count (a.plug); ++i)
+        {
+            clap_param_info_t info {};
+            a.params->get_info (a.plug, i, &info);
+            if (a.value (info.id) != before[i])
+                edited = info.id, ++moved;
+        }
+        EXPECT (moved == 1);
+        const double first = a.value (edited);
+        ReportOut out;
+        out.rejected = edited;
+        std::vector<float> heard;
+        auto callback = [&] {
+            if (active) a.process (256, heard, nullptr, out);
+            else a.flush (nullptr, &out);
+        };
+        const int processBefore = a.ctx.processRequests, flushesBefore = a.ctx.flushRequests;
+        callback();
+        EXPECT (active ? a.ctx.processRequests > processBefore : a.ctx.flushRequests > flushesBefore);
+        EXPECT (out.values.empty());
+        EXPECT (in (MELODEE_SCREEN_WHEEL, 16)); // moved again while it waits: the latest goes
+        const double latest = a.value (edited);
+        EXPECT (latest != first);
+        if (! active)
+        {
+            const int flushesNow = a.ctx.flushRequests;
+            a.flush (nullptr, nullptr);
+            EXPECT (a.ctx.flushRequests == flushesNow); // no queue: it waits, nothing asked
+        }
+        out.rejected = CLAP_INVALID_ID;
+        callback();
+        EXPECT (out.values.size() == 1 && out.count (edited, latest) == 1);
+    }
+    inner->deinit();
+}
+
+bool testReports (const clap_plugin_factory_t* factory, const clap_plugin_entry_t* inner, const char* path, const char* pluginId)
+{
+    reportFailures = 0;
+    testButtonReleaseRetry (factory, pluginId);
+    testInactiveButtonRelease (factory, pluginId);
+    testNullFlushNoLoop (factory, pluginId);
+    testScreenReportRetry (inner, path, pluginId);
+    return reportFailures == 0;
 }
 
 bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
@@ -434,6 +812,17 @@ bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
             writePpm (snapDir + "/" + baseName + ".ppm", px, pw, ph);
 
         dbg->ui_close (plug);
+    }
+
+#ifdef _WIN32
+    const auto* inner = reinterpret_cast<const clap_plugin_entry_t*> (GetProcAddress (lib, "hdslave_inner_clap_entry"));
+#else
+    const auto* inner = reinterpret_cast<const clap_plugin_entry_t*> (dlsym (lib, "hdslave_inner_clap_entry"));
+#endif
+    if (! testReports (factory, inner, clapPath.c_str(), desc->id))
+    {
+        std::fprintf (stderr, "FAIL: %d refused-report check(s) failed for %s\n", reportFailures, desc->id);
+        return false;
     }
 
     std::printf ("PASS  %-22s  gui=%s (%ux%u)  params=%3u  mods=%2zu  presets=%2d  render=%.1fms  rescans=%d\n",
