@@ -70,6 +70,10 @@ struct Plugin
     const clap_host_params* hostParams = nullptr;
     const clap_host_remote_controls* hostRemote = nullptr;
     const clap_host_timer_support* hostTimer = nullptr;
+    // clap.state's mark_dirty. A host may save only a state marked dirty, and may not count the SP-16 page's own value
+    // reports as a change of state, so a page edit is marked once its gesture ends (sp16Unsaved: main thread only).
+    const clap_host_state* hostState = nullptr;
+    bool sp16Unsaved = false;
     // Melodee's screen (melodee_screen.h) and sp16plugins screen (org.sixteen.screen/2 and /1).
     const melodee_screen_host_t* hostScreen = nullptr;
     const sixteen_host_screen_t* hostScreen16 = nullptr;
@@ -588,6 +592,7 @@ bool pluginInit (const clap_plugin* plugin)
     if (p.hostRemote == nullptr)
         p.hostRemote = static_cast<const clap_host_remote_controls*> (p.host->get_extension (p.host, CLAP_EXT_REMOTE_CONTROLS_COMPAT));
     p.hostTimer = static_cast<const clap_host_timer_support*> (p.host->get_extension (p.host, CLAP_EXT_TIMER_SUPPORT));
+    p.hostState = static_cast<const clap_host_state*> (p.host->get_extension (p.host, CLAP_EXT_STATE));
     p.hostScreen = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
     const auto* scr16 = static_cast<const sixteen_host_screen_t*> (p.host->get_extension (p.host, SIXTEEN_EXT_SCREEN_HOST));
     if (scr16 != nullptr && scr16->struct_size >= sizeof (sixteen_host_screen_t)
@@ -874,6 +879,17 @@ const melodee_screen_t screenExtension { screenDraw, screenInput, screenControls
 
 // sp16plugins screen (org.sixteen.screen/2 and /1), remote-controls (SPEC 6.2), and optional timer-support.
 
+// A value the SP-16 page changed marks the host's state dirty once, when no drag is open: a drag at its end, any
+// other edit at once.
+void markSp16Edits (Plugin& p)
+{
+    if (! p.sp16Unsaved || p.openGestureParam != hdui::noParam)
+        return;
+    p.sp16Unsaved = false;
+    if (p.hostState != nullptr && p.hostState->mark_dirty != nullptr)
+        p.hostState->mark_dirty (p.host);
+}
+
 void publishSp16Edits (Plugin& p, uint32_t nextDrag, const hdui::Edits& edits)
 {
     bool changed = false, pressed = false, gestureChanged = false;
@@ -937,6 +953,8 @@ void publishSp16Edits (Plugin& p, uint32_t nextDrag, const hdui::Edits& edits)
     }
     if ((changed || pressed || gestureChanged) && p.host != nullptr && p.host->request_process != nullptr)
         p.host->request_process (p.host);
+    p.sp16Unsaved |= changed;
+    markSp16Edits (p);
 }
 
 void suggestSp16Page (Plugin& p, uint32_t prevPage)
@@ -958,6 +976,7 @@ void sixteenCloseCommon (Plugin& p)
         if (p.active && p.host != nullptr && p.host->request_process != nullptr)
             p.host->request_process (p.host);
     }
+    markSp16Edits (p); // a drag the closing page ended
 }
 
 // clap.remote-controls (SPEC 6.2)

@@ -43,8 +43,14 @@ std::vector<clap_id> suggestedPages;
 clap_id nextTimerId = 100;
 std::vector<std::pair<clap_id, uint32_t>> registeredTimers;
 std::vector<clap_id> unregisteredTimers;
+// clap.state's mark_dirty, offered only while testSixteenSaveMarks plays an SP-16 host (freesp16 saves only a state
+// marked dirty); every other test runs without it, as before.
+bool offerHostState = false;
+int stateMarks = 0;
 const void* hostExtension (const clap_host*, const char* id)
 {
+    static const clap_host_state hostState { [] (const clap_host*) { ++stateMarks; } };
+    if (offerHostState && std::strcmp (id, CLAP_EXT_STATE) == 0) return &hostState;
     static const clap_host_log log { [] (const clap_host*, clap_log_severity s, const char* m) { std::printf ("  [plug-in log %d] %s\n", (int) s, m); } };
     static const clap_host_params params { [] (const clap_host*, clap_param_rescan_flags f) {
                                                rescans += (f & CLAP_PARAM_RESCAN_VALUES) != 0;
@@ -3356,6 +3362,96 @@ void testSixteenScreenV2AndRemoteControls ()
     v2->on_close (a.plugin);
 }
 
+// An SP-16 host that saves a plug-in's state only once it is marked dirty (freesp16 0.4.1) does not count the page's
+// own value reports as a change of state. So an edit on the SP-16 page calls clap.state's mark_dirty: once a drag ends
+// (never while the finger moves), once for a tap that sets a step, and once for a drag the closing page ends. Tabs,
+// the selector, the buttons (they save nothing), opening and closing the page, a host's own edits and playing mark
+// nothing.
+void testSixteenSaveMarks()
+{
+    offerHostState = true;
+    {
+        Instance a;
+        const auto* v2 = static_cast<const sixteen_plugin_screen_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN));
+        CHECK (v2 != nullptr);
+        if (v2 == nullptr)
+        {
+            offerHostState = false;
+            return;
+        }
+        auto touch = [&] (int phase, int x, int y) { return v2->touch (a.plugin, phase, x, y); };
+        auto tap = [&] (int x, int y) {
+            CHECK (touch (SIXTEEN_TOUCH_DOWN, x, y));
+            touch (SIXTEEN_TOUCH_UP, x, y);
+        };
+        auto play = [&] (uint32_t frames, bool playing) {
+            std::vector<float> l, r;
+            a.render (frames, 128, l, r, [&] (uint64_t at) {
+                return playing ? playingFrom (0.0, 120.0, a.rate, at) : Transport { false, 120.0, 0.0 };
+            });
+        };
+        const int start = stateMarks;
+        uint16_t w = 0, h = 0;
+        CHECK (v2->preferred_size (a.plugin, &w, &h));
+
+        // Opening, the tabs, the selector and closing with no edit: nothing.
+        v2->on_open (a.plugin, w, h);
+        tap (450, 40); // VCO
+        tap (594, 45); // VCF
+        tap (378, 40); // STEPS
+        CHECK (v2->selector_turn (a.plugin, 1));
+        CHECK (v2->selector_turn (a.plugin, -1));
+        v2->on_close (a.plugin);
+        CHECK (stateMarks == start);
+
+        // A drag on the VCF Cutoff card: nothing while the finger moves, one mark at its release.
+        v2->on_open (a.plugin, w, h);
+        tap (594, 45);
+        const double cutoff = a.value ("Cutoff");
+        CHECK (touch (SIXTEEN_TOUCH_DOWN, 60, 150));
+        CHECK (touch (SIXTEEN_TOUCH_MOVE, 60, 134));
+        CHECK (touch (SIXTEEN_TOUCH_MOVE, 60, 118));
+        CHECK (a.value ("Cutoff") > cutoff);
+        CHECK (stateMarks == start);
+        CHECK (touch (SIXTEEN_TOUCH_UP, 60, 118));
+        CHECK (stateMarks == start + 1);
+
+        // A tap on step 2's pitch lane sets the step: one mark. A drag down step 1's: one, at its release.
+        tap (378, 40);
+        const double pitch2 = a.value ("Pitch 2");
+        tap (198, 120);
+        CHECK (a.value ("Pitch 2") != pitch2);
+        CHECK (stateMarks == start + 2);
+        CHECK (touch (SIXTEEN_TOUCH_DOWN, 111, 120));
+        CHECK (touch (SIXTEEN_TOUCH_MOVE, 111, 160));
+        CHECK (touch (SIXTEEN_TOUCH_MOVE, 111, 200));
+        CHECK (stateMarks == start + 2);
+        CHECK (touch (SIXTEEN_TOUCH_UP, 111, 200));
+        CHECK (stateMarks == start + 3);
+
+        // AUDITION, TRIGGER and ADVANCE play or move the sequence and save nothing.
+        tap (590, 90);
+        tap (680, 90);
+        tap (740, 90);
+        CHECK (stateMarks == start + 3);
+
+        // A host's edit and several thousand frames played or stopped: the host marks its own edits, so nothing here.
+        a.setup ({ { "Cutoff", 0.3 } });
+        play (48000, true);
+        play (9600, false);
+        CHECK (stateMarks == start + 3);
+
+        // A drag the closing page ends: one mark, at the close.
+        tap (594, 45);
+        CHECK (touch (SIXTEEN_TOUCH_DOWN, 60, 150));
+        CHECK (touch (SIXTEEN_TOUCH_MOVE, 60, 120));
+        CHECK (stateMarks == start + 3);
+        v2->on_close (a.plugin);
+        CHECK (stateMarks == start + 4);
+    }
+    offerHostState = false;
+}
+
 // --- Reports a host refuses (0.11.3) -------------------------------------------------------------------------------
 // hdslaveOS and Melodee take every output event and never flush the parameters. A desktop host may refuse a try_push
 // when its queue is full, and flushes an inactive plug-in. What it refused is kept and sent again (the latest value;
@@ -3646,6 +3742,7 @@ int main (int argc, char** argv)
     testSixteenScreen (argv[2]);
     testSixteenParameterDrags ();
     testSixteenScreenV2AndRemoteControls ();
+    testSixteenSaveMarks();
     testPads();
     testDrumMap (argv[1]);
     testChokes();
