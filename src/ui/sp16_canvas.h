@@ -45,7 +45,7 @@ struct Canvas
         {
             const float dy = r - j - 0.5f;
             const float edge = r - std::sqrt (r * r - dy * dy);
-            const int inset = (int) std::ceil (edge);
+            const int inset = hdui::ceilInt (edge);
             const auto coverage = (unsigned) ((inset - edge) * 256);
             for (const int row : {y + j, y + high - 1 - j})
             {
@@ -61,10 +61,10 @@ struct Canvas
     {
         const float dx = bx - ax, dy = by - ay, length2 = dx * dx + dy * dy;
         const float outer = (thick + 1.f) * 0.5f, inner = std::max (0.f, outer - 1.f);
-        const int left = (int) std::floor (std::min (ax, bx) - outer);
-        const int right = (int) std::ceil (std::max (ax, bx) + outer);
-        const int bottom = (int) std::ceil (std::max (ay, by) + outer);
-        for (int y = (int) std::floor (std::min (ay, by) - outer); y <= bottom; ++y)
+        const int left = hdui::floorInt (std::min (ax, bx) - outer);
+        const int right = hdui::ceilInt (std::max (ax, bx) + outer);
+        const int bottom = hdui::ceilInt (std::max (ay, by) + outer);
+        for (int y = hdui::floorInt (std::min (ay, by) - outer); y <= bottom; ++y)
             for (int x = left; x <= right; ++x)
             {
                 const float t = length2 > 0.f ? std::clamp (((x - ax) * dx + (y - ay) * dy) / length2, 0.f, 1.f) : 0.f;

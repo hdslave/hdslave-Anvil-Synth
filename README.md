@@ -113,11 +113,13 @@ The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. 
 
 The 0.11.2 source build keeps its sequencer awake through rests and scopes chokes to the matching CLAP note address.
 
+The 0.11.4 source build paints the same pixels for about a quarter less work on the unit's processor. A frame of the moving masthead took 12,522,226 guest instructions under qemu-arm as a Cortex-A9 and takes 9,083,168; all 76 paints of the comparison (at rest, playing, turning the selector and dragging) matched pixel for pixel. Its rounding no longer calls the C library, which is soft-float on the unit (about 18,000 `floorf` calls a frame), and each row of the masthead art is stretched across once instead of once for every canvas row beside it. These are counts of instructions in an emulator, not times on a unit. The masthead still moves on every 40 ms frame, at rest as well.
+
 To create a stick ZIP after building, use a local [sp16plugins checkout](https://github.com/hdslave/sp16plugins).
 The ZIP contains `Plugins/Anvil.clap` and `PluginDocs/hdslave Anvil-docs/`.
 
 ```sh
-tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/hdslave-Anvil-freesp16-0.11.2.zip
+tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/hdslave-Anvil-freesp16-0.11.4.zip
 ```
 
 The SP-16 editor marks the selected step in violet and the playing step in lime. On STEPS, **SEQ** marks the selected step’s pitch and velocity on knobs 1–2. **PATCH** marks cutoff, resonance, filter decay and amp decay on knobs 3–6 for the whole patch. Drag a parameter card up or right to increase its value, or down or left to decrease it. Touching a card on VCO or SEQ also selects its encoder bank. The six hardware knobs can continue the edit from the displayed values.

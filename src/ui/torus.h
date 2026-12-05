@@ -30,10 +30,10 @@ inline void wire (Coverage& mesh, Vertex a, Vertex b, float light, Outlet& outle
     const float dx = b.x - a.x, dy = b.y - a.y;
     const float length2 = dx*dx + dy*dy;
     const float inverse = length2 > .0001f ? 1.f / length2 : 0.f;
-    const int left = std::max (0, int (std::floor (std::min (a.x,b.x))));
-    const int top = std::max (0, int (std::floor (std::min (a.y,b.y))));
-    const int right = std::min (79, int (std::ceil (std::max (a.x,b.x))));
-    const int bottom = std::min (59, int (std::ceil (std::max (a.y,b.y))));
+    const int left = std::max (0, floorInt (std::min (a.x,b.x)));
+    const int top = std::max (0, floorInt (std::min (a.y,b.y)));
+    const int right = std::min (79, ceilInt (std::max (a.x,b.x)));
+    const int bottom = std::min (59, ceilInt (std::max (a.y,b.y)));
     for (int y = top; y <= bottom; ++y)
         for (int x = left; x <= right; ++x)
         {

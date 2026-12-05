@@ -60,7 +60,7 @@ inline Ink printedPixel (int x, int y)
 // Filter a repeating light/dark pair over one display pixel.
 inline float stripe (float coordinate, float footprint)
 {
-    const float local = coordinate - 2.f * std::floor (coordinate * .5f);
+    const float local = coordinate - 2.f * floorOf (coordinate * .5f);
     const float distance = .5f - std::abs (local - 1.f);
     return std::clamp (.5f + distance / footprint, 0.f, 1.f);
 }

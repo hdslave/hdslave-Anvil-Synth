@@ -593,20 +593,36 @@ private:
         }();
         const int maxY = std::min (mastHeight, c.h);
         const int maxX = std::min (width, c.w);
+        // Each art row is stretched across once and kept for the canvas rows it lies under or over (the art's 59
+        // rows fill 76): the same blends as taking both rows' neighbours for every pixel, a third fewer of them.
+        Ink across[2][width];
+        int held[2] = {-1, -1};
+        auto stretched = [&] (int artRow) -> const Ink* {
+            int slot = held[0] == artRow ? 0 : (held[1] == artRow ? 1 : -1);
+            if (slot < 0)
+            {
+                slot = held[0] < held[1] ? 0 : 1; // the older row: canvas rows only ever move down the art
+                held[slot] = artRow;
+                const Ink* art = mastArt[artRow];
+                for (int x = 0; x < maxX; ++x)
+                {
+                    const int sx = xMap[x].sx, left = sx >> 8, right = std::min (left + 1, artWidth + titleInset - 1);
+                    across[slot][x] = hdui::print::mix (art[left], art[right], sx & 255);
+                }
+            }
+            return across[slot];
+        };
         for (int y = 0; y < maxY; ++y)
         {
             const int sy = y * (artHeight - 1) * 256 / (mastHeight - 1);
-            const Ink* upper = mastArt[sy >> 8];
-            const Ink* lower = mastArt[std::min ((sy >> 8) + 1, artHeight - 1)];
+            const Ink* upper = stretched (sy >> 8);
+            const Ink* lower = stretched (std::min ((sy >> 8) + 1, artHeight - 1));
             Ink* row = c.px + y * c.stride;
             for (int x = 0; x < maxX; ++x)
             {
-                const auto [sx, fade] = xMap[x];
-                const int left = sx >> 8, right = std::min (left + 1, artWidth + titleInset - 1);
-                const Ink top = hdui::print::mix (upper[left], upper[right], sx & 255);
-                const Ink bottom = hdui::print::mix (lower[left], lower[right], sx & 255);
-                const Ink colour = hdui::print::mix (top, bottom, sy & 255);
-                row[x] = hdui::print::mix (colour, sp16::base, fade);
+                const Ink colour = hdui::print::mix (upper[x], lower[x], sy & 255);
+                const unsigned fade = xMap[x].fade;
+                row[x] = fade ? hdui::print::mix (colour, sp16::base, fade) : colour; // no fade: the colour itself
             }
         }
     }

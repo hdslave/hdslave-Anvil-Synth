@@ -12,6 +12,20 @@
 
 namespace hdui
 {
+// Rounding without the C library. On the SP-16's Cortex-A9 std::floor and std::ceil are calls into a soft-float
+// libm, hundreds of instructions each; these give the same value for anything a pixel coordinate can be.
+inline int floorInt (float v)
+{
+    const int i = (int) v;
+    return i - (v < (float) i);
+}
+inline int ceilInt (float v)
+{
+    const int i = (int) v;
+    return i + (v > (float) i);
+}
+inline float floorOf (float v) { return (float) floorInt (v); }
+
 constexpr int width = 320, height = 218;
 constexpr uint32_t noParam = 0xffffffffu;
 using Ink = uint32_t;
