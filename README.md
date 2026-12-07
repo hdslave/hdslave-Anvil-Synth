@@ -19,6 +19,12 @@ The full list of synths and drum machines is [hdslave Synths & Drum Machines](ht
   </tr>
 </table>
 
+## Annotated control guides
+
+[MPC Sample](docs/control-guides/mpc/README.md) · [SP-16](docs/control-guides/sp16/README.md)
+
+[![Anvil on MPC Sample with callouts for its controls](docs/control-guides/mpc/overview.webp)](docs/control-guides/mpc/README.md)
+
 > **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). The SP-16 build is [below](#freesp16).
 
 Anvil runs on the Akai MPC Sample under [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.4). It follows the front panel and the normalled signal flow of the Moog DFAM and the Behringer Edge: dual VCOs with linear FM, hard sync, white or pink noise, an overdriving mixer, and a 4-pole low-pass or high-pass ladder, without the patch bay. One modulation control is new: **VCO EG > FM 1-2 Amt**.
