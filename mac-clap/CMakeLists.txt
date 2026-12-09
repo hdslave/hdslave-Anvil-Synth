@@ -9,10 +9,24 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# M_PI (src/engine.h): Windows' math.h gives it only on request, and strict C++17 (no extensions) does not make one.
+if(WIN32)
+    add_compile_definitions(_USE_MATH_DEFINES)
+endif()
+
 set(CLAP_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/../third_party/clap/include")
 set(DESKTOP_DIR "${CMAKE_SOURCE_DIR}/desktop")
 set(TARGET_NAME "Anvil")
 set(SLUG "anvil")
+
+# The bundle's Info.plist gives the version the CLAP descriptor does (ANVIL_VERSION), in both of its version keys.
+set(VERSION_HEADER "${CMAKE_SOURCE_DIR}/src/params.h")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${VERSION_HEADER}")
+file(STRINGS "${VERSION_HEADER}" VERSION_LINE REGEX "^#define ANVIL_VERSION")
+string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+" DESKTOP_VERSION "${VERSION_LINE}")
+if(NOT DESKTOP_VERSION)
+    message(FATAL_ERROR "No ANVIL_VERSION in ${VERSION_HEADER}")
+endif()
 
 # Compile inner plugin DSP/screen with clap_entry renamed to hdslave_inner_clap_entry
 add_library(${SLUG}_inner OBJECT
