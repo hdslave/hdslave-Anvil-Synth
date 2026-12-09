@@ -683,6 +683,7 @@ bool CLAP_ABI wrapStateLoad (const clap_plugin_t* p, const clap_istream_t* strea
                 for (int i = 0; i < 128; ++i)
                     dp.ccMap[i].store (ccTable[i], std::memory_order_release);
             }
+            dp.currentPresetIndex = -1; // a saved state, not a preset the panel picked: the panel names none
             dp.markAllDirty();
             return true;
         }
@@ -695,7 +696,10 @@ bool CLAP_ABI wrapStateLoad (const clap_plugin_t* p, const clap_istream_t* strea
     bool ok = dp.innerState->load (dp.inner, &memIn);
     dp.endLoad (before, ok);
     if (ok)
+    {
+        dp.currentPresetIndex = -1;
         dp.markAllDirty();
+    }
     return ok;
 }
 
@@ -710,7 +714,15 @@ bool CLAP_ABI wrapPresetLoadFromLocation (const clap_plugin_t* p, uint32_t locat
     bool ok = dp.innerPresetLoad->from_location (dp.inner, locationKind, location, loadKey);
     dp.endLoad (before, ok);
     if (ok)
+    {
+        // The host's own preset browser: the panel names the preset it loaded (one of the plug-in's own, by its key),
+        // so its < and > go on from there.
+        dp.currentPresetIndex = -1;
+        for (size_t i = 0; locationKind == CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN && loadKey != nullptr && i < dp.presets.size(); ++i)
+            if (dp.presets[i].loadKey == loadKey)
+                dp.currentPresetIndex = int (i);
         dp.markAllDirty();
+    }
     return ok;
 }
 
@@ -921,6 +933,9 @@ bool CLAP_ABI wrapInit (const clap_plugin_t* p)
         dp.uiValue[i] = dp.getParamValue (dp.params[i].id);
 
     discoverFactoryPresets (dp);
+    // The panel names the first preset from the start: Anvil opens on it (startPreset in presets.h is presetTable[0],
+    // HYPNOTIK). A plug-in that opens on anything but its first preset must not copy this line.
+    dp.currentPresetIndex = dp.presets.empty() ? -1 : 0;
 
     if (dp.innerScreen)
     {
@@ -1089,9 +1104,10 @@ clap_id debugUiHoverParam (const clap_plugin_t* p)
     const int index = dp.ui ? dp.ui->hoverParam() : -1;
     return index >= 0 && index < int (dp.params.size()) ? dp.params[size_t (index)].id : CLAP_INVALID_ID;
 }
+int debugPresetCurrent (const clap_plugin_t* p) { return of (p).currentPresetIndex; }
 const hdslave_desktop_debug_api_t kDebugApi {
-    2, debugUiOpen, debugUiClose, debugUiRender, debugUiMouse, debugPresetCount, debugPresetLoad, debugMsPerRender,
-    debugPanelSet, debugPresetKey, debugUiHoverParam
+    3, debugUiOpen, debugUiClose, debugUiRender, debugUiMouse, debugPresetCount, debugPresetLoad, debugMsPerRender,
+    debugPanelSet, debugPresetKey, debugUiHoverParam, debugPresetCurrent
 };
 
 const void* CLAP_ABI wrapGetExtension (const clap_plugin_t* p, const char* id)

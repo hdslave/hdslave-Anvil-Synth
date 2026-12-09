@@ -487,11 +487,16 @@ const clap_plugin_note_ports noteExtension { noteCount, noteGet };
 bool pluginInit (const clap_plugin* plugin)
 {
     auto& p = of (plugin);
+    // A new Anvil opens on HYPNOTIK (startPreset), as the MPC and SP-16 builds have since their 0.9.0; a state or
+    // preset loaded next sets every value, so a saved project or an older state sounds as it did (stateLoad fills what
+    // a state lacks from the parameters' defaults, not from HYPNOTIK).
+    float start[paramCount];
+    presetValuesOf (startPreset, start);
     for (uint32_t i = 0; i < paramCount; ++i)
     {
-        p.values[i].store (paramTable[i].def, std::memory_order_relaxed);
-        p.applied[i] = paramTable[i].def;
-        p.engine.set (paramTable[i].id, paramTable[i].def);
+        p.values[i].store (start[i], std::memory_order_relaxed);
+        p.applied[i] = start[i];
+        p.engine.set (paramTable[i].id, start[i]);
     }
     p.hostParams = static_cast<const clap_host_params*> (p.host->get_extension (p.host, CLAP_EXT_PARAMS));
     p.hostScreen = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));

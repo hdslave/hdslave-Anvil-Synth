@@ -301,6 +301,9 @@ A preset key is never handed to another preset. HYPNOTIK went in at the top, and
 The eleven presets removed in 0.9.0, and the six removed in 0.10.0, are refused by key from then on. A host is told
 there is no such preset. The fingerprint still plays them from the tests' own copy (`tests/retired_presets.h`).
 
+The desktop build (`mac-clap/`) has the same thirteen from its 0.6.0, and opens on HYPNOTIK too. Its `presets.h` is
+this one, byte for byte, and its `preset_test` fails if they drift apart.
+
 ## The screen
 
 In hdslaveOS (hdslave's Melodee fork), Anvil draws its own page in place of the parameter list:

@@ -249,7 +249,9 @@ void PanelUI::drawHeaderBar()
         std::snprintf (num, sizeof (num), "%02d/%02d ",
                        p_->currentPresetIndex >= 0 ? idx + 1 : 0,
                        int (p_->presets.size()));
-        presetLabel = std::string (num) + (p_->currentPresetIndex >= 0 ? p_->presets[(size_t) idx].name : "DEFAULT");
+        // No preset named: a saved state (a project, a host's own patch) loaded after the last pick. Not "DEFAULT": a new
+        // Anvil opens on HYPNOTIK, and Default is a retired preset.
+        presetLabel = std::string (num) + (p_->currentPresetIndex >= 0 ? p_->presets[(size_t) idx].name : "CUSTOM");
     }
     drawButtonBox (c_, items_[(size_t) Item::PresetBox], presetLabel, th,
                    popup_ == PopupKind::Presets, hoverItem_ == Item::PresetBox);

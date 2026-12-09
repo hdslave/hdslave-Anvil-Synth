@@ -7,6 +7,22 @@ Separate desktop CLAP build of **hdslave Anvil** for **FL Studio** (2024+) and a
 - **Multi-Screen MPC Dashboard:** displays all of hdslave Anvil's native MPC screens simultaneously on one resizable Retina/HiDPI panel (with the hardware `K1`–`K3` footer panels removed) and direct mouse, trackpad, and touch control over every parameter, plot, sequencer, and pad.
 - **Standalone from the MPC Sample build:** this directory is completely separate from the MPC Sample build in the repository root (`../src`, `../build.sh`). GitHub releases remain MPC Sample-only for now while the desktop builds are being finalized.
 
+Version 0.6.0 has the MPC and SP-16 builds' presets: the same thirteen, in the same order and under the same keys,
+HYPNOTIK first, and a new Anvil opens on HYPNOTIK's values as it does there. Through 0.5.7 the desktop build still had
+the ten presets of the MPC build's 0.2 to 0.7 and opened at the parameters' defaults. The keys the MPC build retired
+in its 0.9.0 and 0.10.0 (Default, Kick, Noise Hat, Pad Kit and the others) load nothing here either. A project saved
+with an earlier desktop build keeps its own values, so it sounds as it did. `src/presets.h` is the MPC build's
+`../src/presets.h`, byte for byte: `preset_test` fails if the two differ, and checks the list, the retired keys, and
+that a new Anvil and each of the owner's MPC patches save exactly the bytes they saved on the MPC.
+
+The panel's preset box names HYPNOTIK (`01/13`) in a new Anvil, and the preset the panel's own `<` `>` or list, or the
+host's preset browser, loaded last. Once a saved state loads (a project reopening), it names none (`00/13 CUSTOM`;
+the other hdslave desktop panels say DEFAULT there), and `<` `>` start again from the ends of the list. `host_test` checks the thirteen the panel lists and each of these.
+
+The sequence a preset sets plays as on the MPC; a MIDI note does not. The desktop engine's **Notes** control keeps its
+0.5 meaning: at index 0 (**Trigger**), a note plays the step the sequence is on. The MPC build calls that index
+**Pitch**: since its 0.6.0 there, a note plays a step pad, or the key's own pitch with Run off.
+
 Version 0.5.7 has the MPC build's load fixes (its 0.6.2 and 0.11.5). A state or preset loaded while Anvil plays
 settles every glide at the next block: loading Volume 0 over a ringing hit is silence there once the decimator has
 emptied (some two dozen frames), not a ~1 ms ease down. And a block that runs while a load is being written takes the whole load,

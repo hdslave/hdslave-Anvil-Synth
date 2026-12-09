@@ -108,6 +108,16 @@ if(NOT MSVC)
     target_compile_definitions(load_test PRIVATE HDSLAVE_LOAD_HOOK)
     target_include_directories(load_test PRIVATE "${CLAP_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src" "${DESKTOP_DIR}")
     target_compile_options(load_test PRIVATE -O2 -ffp-contract=fast -fno-math-errno -fno-trapping-math)
+
+    # The factory presets are the MPC build's (../src/presets.h, ../tests/retired_presets.h): the same list, keys and
+    # values, and a new Anvil opens on HYPNOTIK. Never part of the bundle.
+    add_executable(preset_test "${CMAKE_SOURCE_DIR}/tests/preset_test.cpp" "${CMAKE_SOURCE_DIR}/src/anvil.cpp")
+    target_include_directories(preset_test PRIVATE "${CLAP_INCLUDE_DIR}" "${CMAKE_SOURCE_DIR}/src" "${DESKTOP_DIR}"
+                                                   "${CMAKE_SOURCE_DIR}/../tests")
+    target_compile_definitions(preset_test PRIVATE
+        ANVIL_MPC_PRESETS="${CMAKE_SOURCE_DIR}/../src/presets.h"
+        ANVIL_DESKTOP_PRESETS="${CMAKE_SOURCE_DIR}/src/presets.h")
+    target_compile_options(preset_test PRIVATE -O2 -ffp-contract=fast -fno-math-errno -fno-trapping-math)
 endif()
 
 add_executable(host_test "${CMAKE_SOURCE_DIR}/tests/host_test.cpp")

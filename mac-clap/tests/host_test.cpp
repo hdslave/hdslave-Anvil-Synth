@@ -33,6 +33,8 @@ typedef struct hdslave_desktop_debug_api
     void (*panel_set) (const clap_plugin_t* plugin, clap_id id, double value);
     const char* (*preset_key) (const clap_plugin_t* plugin, int index);
     clap_id (*ui_hover_param) (const clap_plugin_t* plugin);
+    // Version 3.
+    int (*preset_current) (const clap_plugin_t* plugin);
 } hdslave_desktop_debug_api_t;
 }
 
@@ -873,6 +875,62 @@ bool testQueuedPanelEdits (const clap_plugin_t* plug, const hdslave_desktop_debu
     return ok;
 }
 
+// The panel's preset selector names what plays as far as the panel can tell (0.6.0): a new Anvil's opening patch
+// (HYPNOTIK, the first preset), a preset the panel or the host's browser loaded, and none once a saved state loads (a
+// project), whatever it named before. A refused preset key or a state that does not load changes nothing.
+bool testPresetSelector (const clap_plugin_factory_t* factory, const clap_host_t* host, const char* pluginId)
+{
+    const clap_plugin_t* plug = factory->create_plugin (factory, host, pluginId);
+    if (!plug || !plug->init (plug))
+    {
+        std::fprintf (stderr, "FAIL: preset selector: create/init failed\n");
+        return false;
+    }
+    const auto* dbg = static_cast<const hdslave_desktop_debug_api_t*> (plug->get_extension (plug, "com.hdslave.desktop.debug/1"));
+    const auto* state = static_cast<const clap_plugin_state_t*> (plug->get_extension (plug, CLAP_EXT_STATE));
+    const auto* presetLoad = static_cast<const clap_plugin_preset_load_t*> (plug->get_extension (plug, CLAP_EXT_PRESET_LOAD));
+    bool ok = dbg != nullptr && dbg->version >= 3 && dbg->preset_current != nullptr && state != nullptr && presetLoad != nullptr;
+    if (!ok)
+        std::fprintf (stderr, "FAIL: preset selector: no debug API v3, state or preset-load extension\n");
+    const auto expect = [&] (bool c, const char* what) {
+        if (!c)
+        {
+            std::fprintf (stderr, "FAIL: preset selector: %s\n", what);
+            ok = false;
+        }
+    };
+    const auto hostLoad = [&] (const char* key) {
+        return presetLoad->from_location (plug, CLAP_PRESET_DISCOVERY_LOCATION_PLUGIN, nullptr, key);
+    };
+    if (ok)
+    {
+        expect (dbg->preset_current (plug) == 0, "a new Anvil does not name its opening patch, HYPNOTIK");
+        expect (hostLoad ("gel") && dbg->preset_current (plug) == 10, "the host's load of Gel is not named");
+        expect (!hostLoad ("kick") && dbg->preset_current (plug) == 10, "a refused key moved the name");
+        expect (dbg->preset_load (plug, 3) && dbg->preset_current (plug) == 3, "the panel's pick is not named");
+        MemStream saved;
+        clap_ostream_t os { &saved, MemStream::write };
+        expect (state->save (plug, &os) && saved.data.size() > 12, "state save");
+        clap_istream_t is { &saved, MemStream::read };
+        expect (state->load (plug, &is) && dbg->preset_current (plug) == -1, "a project's state left a preset named");
+        expect (hostLoad ("hypnotik") && dbg->preset_current (plug) == 0, "the host's load of HYPNOTIK is not named");
+        // The plug-in's own state, without the desktop envelope (the raw fallback).
+        uint32_t innerSize = 0;
+        std::memcpy (&innerSize, saved.data.data() + 8, 4);
+        MemStream raw;
+        raw.data.assign (saved.data.begin() + 12, saved.data.begin() + 12 + std::min<size_t> (innerSize, saved.data.size() - 12));
+        clap_istream_t rawIn { &raw, MemStream::read };
+        expect (state->load (plug, &rawIn) && dbg->preset_current (plug) == -1, "a raw state left a preset named");
+        expect (dbg->preset_load (plug, 12) && dbg->preset_current (plug) == 12, "the panel's pick of Woodblock is not named");
+        MemStream junk;
+        junk.data = { 'X', 'X', 'X', 'X', 0, 0, 0, 0, 0, 0, 0, 0 };
+        clap_istream_t junkIn { &junk, MemStream::read };
+        expect (!state->load (plug, &junkIn) && dbg->preset_current (plug) == 12, "a state that did not load moved the name");
+    }
+    plug->destroy (plug);
+    return ok;
+}
+
 bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
 {
     std::string baseName;
@@ -914,6 +972,9 @@ bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
     clap_host_t host { CLAP_VERSION, &ctx, "hdslave-strict-host", "hdslave", "", "1.0.0",
                        hostGetExtension, hostRequestRestart, hostRequestProcess, hostRequestCallback };
     ctx.expectedHost = &host;
+
+    if (!testPresetSelector (factory, &host, desc->id))
+        return false;
 
     const clap_plugin_t* plug = factory->create_plugin (factory, &host, desc->id);
     if (!plug || !plug->init (plug))
@@ -1001,6 +1062,26 @@ bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
     {
         if (!dbg->ui_open (plug)) return false;
         pPresets = dbg->preset_count (plug);
+        // The panel lists the MPC build's thirteen presets, in its order, HYPNOTIK first (0.6.0; tests/preset_test.cpp
+        // holds their values and the opening patch to the MPC's saved bytes).
+        static const char* const expectedKeys[] = { "hypnotik", "fm-perc", "sync-bass", "acid-steps", "growl-morph",
+                                                    "ratio-steps", "tidal-morph", "glass-bells", "metal-hats", "digits",
+                                                    "gel", "snapperz", "woodblock" };
+        if (pPresets != int (sizeof (expectedKeys) / sizeof (expectedKeys[0])))
+        {
+            std::fprintf (stderr, "FAIL: the panel lists %d presets, not the MPC build's %d\n", pPresets,
+                          int (sizeof (expectedKeys) / sizeof (expectedKeys[0])));
+            return false;
+        }
+        for (int pi = 0; pi < pPresets; ++pi)
+        {
+            const char* key = dbg->preset_key (plug, pi);
+            if (key == nullptr || std::strcmp (key, expectedKeys[pi]) != 0)
+            {
+                std::fprintf (stderr, "FAIL: panel preset %d is %s, not %s\n", pi + 1, key ? key : "(none)", expectedKeys[pi]);
+                return false;
+            }
+        }
         clap_event_note_t testNote {};
         testNote.header = { sizeof (testNote), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_ON, 0 };
         testNote.note_id = -1;

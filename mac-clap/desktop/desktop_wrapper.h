@@ -245,5 +245,7 @@ typedef struct hdslave_desktop_debug_api
     const char* (*preset_key) (const clap_plugin_t* plugin, int index);
     // The one parameter under the pointer after a ui_mouse move: CLAP_INVALID_ID over none, or a two-axis field.
     clap_id (*ui_hover_param) (const clap_plugin_t* plugin);
+    // Version 3: the preset the panel's selector names (its index in preset_key's list), or -1 for none.
+    int (*preset_current) (const clap_plugin_t* plugin);
 } hdslave_desktop_debug_api_t;
 }
