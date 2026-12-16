@@ -26,14 +26,45 @@ namespace anvil
 // --- Fast math ------------------------------------------------------------------------------------------------
 
 // Two branch-free instructions (fmaxnm, fminnm); a NaN comes out as `lo`.
+#if defined(__arm__) && ! defined(__aarch64__)
+// 32-bit ARM (the SP-16) has no instruction for fmin or fmax, so std::fmin and std::fmax are library calls there. These
+// are the SP-16 glibc's (2.13) fmaxf and fminf for a bound that is never a NaN, one compare each: a NaN comes out as
+// `lo`, and -0 against +0 keeps x. The compares follow flush-to-zero, as a VFP libm's do (a soft-float libm's do not,
+// which differs only for a subnormal x against a bound of 0; no call here can pass one when flush-to-zero is on).
+inline float clampf (float x, float lo, float hi)
+{
+    x = x >= lo ? x : lo;
+    return x <= hi ? x : hi;
+}
+#else
 inline float clampf (float x, float lo, float hi) { return std::fmin (std::fmax (x, lo), hi); }
+#endif
 
 // 2^x to about 3e-6 relative (0.005 cent): the integer part by rounding, so the polynomial only spans [-0.5, 0.5]
 // and two octaves meet without a step. For pitch and cutoff, whose octaves the parameter ranges keep within
 // [-30, 30] (no clamp here); envelope rates use exp (they sit so near 1 that this error would change a decay).
+#if defined(__arm__) && ! defined(__aarch64__)
+// 32-bit ARM has no instruction for rint either. Below 2^21 this is glibc's own rintf: add and take away 2^23 with x's
+// sign, in the current rounding mode, and keep x's sign on a zero. From 2^21 on, an infinity and a NaN go to rint:
+// the SP-16's glibc (2.13) rounds some values between 2^21 and 2^22 down where this would round up, and those calls
+// must give its answer. exp2Fast's arguments never get there.
+inline float rintArm (float x)
+{
+    constexpr float two23 = 8388608.0f;
+    if (! (std::fabs (x) < 2097152.0f))
+        return std::rint (x);
+    const float c = x < 0.0f ? -two23 : two23;
+    return std::copysign ((x + c) - c, x);
+}
+#endif
+
 inline float exp2Fast (float x)
 {
+#if defined(__arm__) && ! defined(__aarch64__)
+    const float xi = rintArm (x), f = x - xi;
+#else
     const float xi = std::rint (x), f = x - xi;
+#endif
     const float p = 1.0f + f * (0.69314718f + f * (0.24022651f + f * (0.05550411f + f * (0.00961813f + f * 0.00133336f))));
     const int32_t bits = ((int32_t) xi + 127) << 23;
     float scale;

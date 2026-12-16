@@ -195,6 +195,61 @@ std::vector<Scenario> scenarios()
         s.preset = key;
         list.push_back (s);
     }
+#ifdef ANVIL_SP16_SCENES
+    // The SP-16's callback: 44.1 kHz, 64 frames (tools/bench-sp16.sh). Not part of tests/fingerprint.txt.
+    const std::pair<std::string, double> worstValues[] = { { "1-2 FM Amt", 0.5 }, { "VCO EG > FM 1-2 Amt", 0.6 }, { "Hard Sync", 1 },
+        { "Noise Level", 0.4 }, { "Noise Color", 1 }, { "Noise/VCF Mod", 0.5 }, { "Resonance", 0.75 }, { "VCA Decay", 1.0 },
+        { "VCA EG", 1 }, { "VCO 1 Wave", 1 }, { "Clock Div", 5 } };
+    auto sp16 = [] (const std::string& name) {
+        Scenario s;
+        s.name = "sp16-" + name;
+        s.rate = 44100.0, s.block = 64, s.seconds = 6.0;
+        return s;
+    };
+    {
+        Scenario s = sp16 ("worst");
+        s.values.assign (std::begin (worstValues), std::end (worstValues));
+        list.push_back (s);
+    }
+    {
+        Scenario s = sp16 ("typical");
+        s.values = { { "1-2 FM Amt", 0.2 }, { "VCA Decay", 0.3 }, { "Clock Div", 5 }, { "Resonance", 0.3 } };
+        list.push_back (s);
+    }
+    {
+        Scenario s = sp16 ("opened");
+        s.opened = true;
+        list.push_back (s);
+    }
+    // Notes landing inside callbacks (Run off: the keys play), at odd offsets, on the busy patch.
+    {
+        Scenario s = sp16 ("notes");
+        s.values.assign (std::begin (worstValues), std::end (worstValues));
+        s.values.push_back ({ "Run", 0.0 });
+        for (int i = 0; i < 60; ++i)
+            s.events.push_back ({ (uint64_t) (1007 + i * 4091), Event::noteOn, "", (double) (36 + (i * 7) % 30) });
+        list.push_back (s);
+    }
+    // Knob moves splitting callbacks 1, 2, 3, 4, 7 and 15 frames apart, on the busy patch.
+    {
+        Scenario s = sp16 ("knobs");
+        s.values.assign (std::begin (worstValues), std::end (worstValues));
+        const int gaps[] = { 1, 2, 3, 4, 7, 15 };
+        for (int i = 0; i < 240; ++i)
+        {
+            const uint64_t at = (uint64_t) (2048 + i * 1031);
+            s.events.push_back ({ at, Event::param, "Cutoff", 0.2 + 0.6 * ((i * 37) % 100) / 100.0 });
+            s.events.push_back ({ at + (uint64_t) gaps[i % 6], Event::param, "Resonance", 0.3 + 0.5 * ((i * 53) % 100) / 100.0 });
+        }
+        list.push_back (s);
+    }
+    for (const char* key : { "snapperz", "metal-hats", "glass-bells", "growl-morph", "acid-steps" })
+    {
+        Scenario s = sp16 (std::string ("preset-") + key);
+        s.preset = key;
+        list.push_back (s);
+    }
+#endif
     return list;
 }
 } // namespace

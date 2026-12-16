@@ -21,7 +21,7 @@ LDFLAGS := -shared -s -static-libgcc -static-libstdc++ -Wl,--gc-sections -Wl,-z,
 SOURCES := src/anvil.cpp
 HEADERS := $(wildcard src/*.h src/ui/*.h third_party/sp16plugins/sixteen/*.h)
 
-.PHONY: all test bench clean fingerprint-update sanitize sp16 sp16-test
+.PHONY: all test bench clean fingerprint-update sanitize sp16 sp16-test sp16-math
 all: $(OUT)/Anvil.clap
 
 $(OUT)/Anvil.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
@@ -103,3 +103,17 @@ $(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h
 sp16-test: $(OUT)/Anvil-sp16.clap $(OUT)/sp16/Anvil-loadhook.clap $(OUT)/sp16/host
 	sp16-check-glibc $(OUT)/Anvil-sp16.clap
 	qemu-arm -cpu cortex-a9 -L /opt/sp16/sysroot $(OUT)/sp16/host $(OUT)/Anvil-sp16.clap $(OUT)/sp16 $(OUT)/sp16/Anvil-loadhook.clap
+
+# The 32-bit ARM clamp and rounding (src/engine.h) against the C library over every float, flush-to-zero off and on
+# (tests/sp16_math.cpp). Slow under qemu-arm: hours, the four runs in parallel. SP16_ROOT picks the C library.
+SP16_ROOT ?= /opt/sp16/sysroot
+$(OUT)/sp16/math: tests/sp16_math.cpp src/engine.h src/params.h Makefile
+	@mkdir -p $(OUT)/sp16
+	$(SP16_CXX) -std=c++17 $(SP16_OPT) $(WARN) -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_math.cpp -static-libstdc++ -static-libgcc -o $@
+
+sp16-math: $(OUT)/sp16/math
+	qemu-arm -cpu cortex-a9 -L $(SP16_ROOT) $(OUT)/sp16/math rint & p1=$$!; \
+	qemu-arm -cpu cortex-a9 -L $(SP16_ROOT) $(OUT)/sp16/math rint fz & p2=$$!; \
+	qemu-arm -cpu cortex-a9 -L $(SP16_ROOT) $(OUT)/sp16/math clamp & p3=$$!; \
+	qemu-arm -cpu cortex-a9 -L $(SP16_ROOT) $(OUT)/sp16/math clamp fz & p4=$$!; \
+	s=0; for p in $$p1 $$p2 $$p3 $$p4; do wait $$p || s=1; done; exit $$s

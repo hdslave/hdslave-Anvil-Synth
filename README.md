@@ -121,6 +121,17 @@ it (with a value waiting, possibly before that value too). Every fingerprint has
 the MPC or the SP-16. The desktop build (`mac-clap/`, its 0.5.7) has the same fix, and settles a load as this build
 has since 0.6.2: until then a load there never settled.
 
+0.11.6 makes the SP-16 build's audio callback cheaper, with the same sound to the bit. Two small helpers, the clamp
+used across the voice and the rounding in the fast 2^x, were `std::fmin`, `std::fmax` and `std::rint`: one instruction
+each on the MPC's 64-bit core, but library calls on the SP-16's 32-bit ARM. On 32-bit ARM they are now a compare each
+and the C library's own rounding method, inline (from 2^21 up the rounding still calls the library, whose glibc 2.13
+answer there it must match); every other target compiles the same source as 0.11.5. How much that
+saves depends on the C library: with the toolchain image's, whose float arithmetic is in software, those calls were
+about two thirds of the busiest callback under qemu-arm (see "Cost"); a C library that uses the VFP unit makes each
+call cheaper, so a unit with one gains less. All 84 fingerprint scenarios and ten SP-16 scenes give the same hashes as 0.11.5's
+SP-16 object under qemu-arm, and the SP-16 host tests and their pictures match. `make sp16-math` puts every float
+through the new clamp and rounding and the C library's. 0.11.6 has not been run on the SP-16.
+
 ## freesp16
 
 A 32-bit ARM build for [freesp16](https://freesp16.github.io/) and [hdslaveOS-16](https://github.com/hdslave/hdslaveOS-16) on the SP-16. The host keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them through `org.sixteen.screen/2` (with dirty rectangles, `request_redraw` and optional `clap.timer-support`) and exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page`, keeping `org.sixteen.screen/1` beside it for v1 hosts. STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
@@ -390,6 +401,20 @@ synced oscillator's step, are compiled into the frame's loop rather than called 
 before, the same output to the bit). The real share on the MPC depends on
 how many instructions the A55 retires a cycle on this code; measure it with Melodee's plug-in load figure.
 
+On the SP-16 a callback is 64 frames at 44.1 kHz. Guest instructions per callback under qemu-arm as a Cortex-A9, from
+`tools/bench-sp16.sh` (average / busiest of 4,135 callbacks, with the toolchain image's C library):
+
+| Scene | 0.11.5 | 0.11.6 |
+|---|---|---|
+| Everything busy (the case above) | 206,195 / 228,102 | 70,403 / 91,331 |
+| A short percussive pattern | 202,569 / 225,342 | 67,488 / 89,996 |
+| Keys played at odd places inside callbacks, on the busy patch | 205,502 / 224,984 | 70,189 / 88,936 |
+| Knob moves 1-15 frames apart, splitting callbacks | 208,367 / 262,953 | 72,570 / 126,638 |
+
+These are counts in an emulator with flush-to-zero off, not times on a unit. The toolchain's C library does its float
+arithmetic in software, so its calls cost more than in a C library that uses the VFP unit: how much a unit gains
+depends on the C library it runs.
+
 ## Build and test
 
 Needs Docker with a Linux arm64 context (Melodee's `colima-melodee` and its `melodee-builder` image by default).
@@ -410,6 +435,14 @@ docker --context colima-melodee run --rm -v "$PWD:/work" -w /work sp16-toolchain
 
 That builds `build/Anvil-sp16.clap`, checks its glibc symbol versions and runs `tests/host.cpp` on it as a Cortex-A9,
 with the pictures of both pages in `build/sp16/`.
+
+`tools/bench-sp16.sh PLUGIN.clap...` (in the same image, with a QEMU 7.x `qemu-plugin.h` in `QEMU_PLUGIN_INCLUDE`)
+prints, for each clap and SP-16 scene, the scene's audio hash and the guest instructions per callback; `--cache` models
+two 32 KiB L1 caches (LRU) on one callback instead. `make sp16-math` (hours under qemu-arm; `SP16_ROOT` picks the C
+library) checks the 32-bit ARM clamp and rounding against the C library over every float, with flush-to-zero off and
+on. A soft-float C library does not flush, so against the toolchain's, with flush-to-zero on, a negative subnormal
+clamped at 0 comes out as itself (flushed by the next operation) instead of +0: the run counts those apart. No call
+in the engine can pass one.
 
 The tests load the plug-in through the CLAP API and check: description and ports; every parameter's range, text and
 default; state save and load, and a block run at each step of a load (a test build's hook, 0.11.5) taking the whole

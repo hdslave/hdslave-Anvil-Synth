@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <functional>
 #include <map>
@@ -21,6 +22,12 @@
 #include <vector>
 
 #include "retired_presets.h"
+
+#ifdef ANVIL_PROFILE_CALLBACKS
+// The SP-16 bench (tools/bench-sp16.sh) counts guest instructions between these two calls under qemu-arm.
+extern "C" __attribute__ ((noinline, used)) void bench_begin() { asm volatile ("" ::: "memory"); }
+extern "C" __attribute__ ((noinline, used)) void bench_end() { asm volatile ("" ::: "memory"); }
+#endif
 
 namespace
 {
@@ -180,7 +187,13 @@ uint64_t render (const Scenario& s)
         p.audio_outputs_count = 1;
         p.in_events = &in.events;
         p.out_events = &out;
+#ifdef ANVIL_PROFILE_CALLBACKS
+        bench_begin();
+#endif
         plugin->process (plugin, &p);
+#ifdef ANVIL_PROFILE_CALLBACKS
+        bench_end();
+#endif
         for (uint32_t i = 0; i < n; ++i) // left and right a frame at a time: the hash is the same whatever the block size
         {
             hash = fnv (hash, &left[i], sizeof (float));
@@ -251,6 +264,18 @@ int main (int argc, char** argv)
         return 1;
     }
     factory = static_cast<const clap_plugin_factory*> (entry->get_factory (CLAP_PLUGIN_FACTORY_ID));
+#ifdef ANVIL_PROFILE_CALLBACKS
+    Dl_info where {};
+    if (dladdr ((const void*) entry, &where) != 0)
+        std::fprintf (stderr, "clap base %p\n", where.dli_fbase);
+    if (FILE* maps = std::getenv ("BENCH_MAPS") ? std::fopen ("/proc/self/maps", "r") : nullptr)
+    {
+        char line[512];
+        while (std::fgets (line, sizeof (line), maps))
+            std::fprintf (stderr, "map %s", line);
+        std::fclose (maps);
+    }
+#endif
     std::map<std::string, std::string> expected;
     if (argc > 2)
         if (FILE* f = std::fopen (argv[2], "r"))
@@ -261,8 +286,23 @@ int main (int argc, char** argv)
             std::fclose (f);
         }
     int changed = 0, missing = 0;
+#ifdef ANVIL_SP16_SCENES
+    // The bench's FINGERPRINT_ONLY=name (or a prefix ending in '*') renders only the matching scenarios.
+    const char* only = std::getenv ("FINGERPRINT_ONLY");
+#else
+    const char* only = nullptr; // the fingerprint always renders every scenario
+#endif
+    int rendered = 0;
     for (const auto& s : scenarios())
     {
+        if (only != nullptr && *only != '\0')
+        {
+            const std::string o (only);
+            const bool match = o.back() == '*' ? s.name.compare (0, o.size() - 1, o, 0, o.size() - 1) == 0 : s.name == o;
+            if (! match)
+                continue;
+        }
+        ++rendered;
         char hash[32];
         std::snprintf (hash, sizeof (hash), "%016llx", (unsigned long long) render (s));
         std::printf ("%s %s\n", s.name.c_str(), hash);
@@ -276,6 +316,11 @@ int main (int argc, char** argv)
         }
     }
     entry->deinit();
+    if (rendered == 0)
+    {
+        std::fprintf (stderr, "FAIL fingerprint: no scenario matched FINGERPRINT_ONLY\n");
+        return 1;
+    }
     if (argc > 2)
         std::fprintf (stderr, "fingerprint: %d changed, %d new\n", changed, missing);
     return changed == 0 && missing == 0 ? 0 : 1;
