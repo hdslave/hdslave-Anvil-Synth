@@ -55,9 +55,18 @@ inline void wire (Coverage& mesh, Vertex a, Vertex b, float light, Outlet& outle
         }
 }
 
-inline void draw (const Raster& r, float phase, Outlet& outlet, float inkOffset)
+// The wire's coverage and the strands in front of the outgoing cloth for one pose: they depend on the phase alone.
+struct Trace
 {
     Coverage mesh {};
+    Outlet outlet;
+};
+
+inline void trace (Trace& out, float phase)
+{
+    out = {};
+    auto& mesh = out.mesh;
+    auto& outlet = out.outlet;
     // Both wire families share these angles. The spin advances by two rib
     // spacings per cycle, so the last pose flows through the loop boundary.
     constexpr int samples = 80;
@@ -104,7 +113,11 @@ inline void draw (const Raster& r, float phase, Outlet& outlet, float inkOffset)
             const float scale = side / std::sqrt (pitch.c*pitch.c + s*s);
             return project (circle[i], {pitch.c*scale, s*scale});
         }, true);
+}
 
+// Print a traced pose over the raster in the foil ink.
+inline void printMesh (const Raster& r, const Coverage& mesh, float inkOffset)
+{
     for (int y = 0; y < r.h; ++y)
         for (int x = 0; x < r.w; ++x)
             if (mesh[y][x])
@@ -112,5 +125,13 @@ inline void draw (const Raster& r, float phase, Outlet& outlet, float inkOffset)
                 auto& pixel = r.px[y*r.w+x];
                 pixel = print::mix (pixel, wireInk (x, y, inkOffset), mesh[y][x]);
             }
+}
+
+inline void draw (const Raster& r, float phase, Outlet& outlet, float inkOffset)
+{
+    Trace traced;
+    trace (traced, phase);
+    outlet = traced.outlet;
+    printMesh (r, traced.mesh, inkOffset);
 }
 } // namespace hdui::torus

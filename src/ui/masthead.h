@@ -27,6 +27,9 @@ inline float glintPulse (float age, float peak, float end)
     return t*t*(3.f-2.f*t);
 }
 
+// The glint's centre on the ring tile (the upper serif of the L) and how far its rays reach.
+constexpr int glintX = 175 - 160, glintY = 17, glintReachX = 8, glintReachY = 7;
+
 inline void drawGlint (const Raster& r, int frame)
 {
     if (frame < 0) return;
@@ -35,9 +38,9 @@ inline void drawGlint (const Raster& r, int frame)
     const float core = glintPulse (age, 3.f, glintFrames);
     const float horizontal = glintPulse (age, 4.f, 12.f);
     const float vertical = glintPulse (age-1.f, 4.5f, 15.f);
-    constexpr int tipX = 175 - 160, tipY = 17; // Ring tile, upper serif of the L.
-    for (int y = -7; y <= 7; ++y)
-        for (int x = -8; x <= 8; ++x)
+    constexpr int tipX = glintX, tipY = glintY;
+    for (int y = -glintReachY; y <= glintReachY; ++y)
+        for (int x = -glintReachX; x <= glintReachX; ++x)
         {
             const float u = std::abs (x - .11f*y), v = std::abs (y + .11f*x);
             const float pin = core * std::max (0.f, 1.f - (u+v)/(1.f+1.8f*core));
@@ -65,14 +68,23 @@ inline float stripe (float coordinate, float footprint)
     return std::clamp (.5f + distance / footprint, 0.f, 1.f);
 }
 
-inline void ribbonColumn (const Raster& r, int dx, int x, art::RibbonSpan span, float phase, float travel, float inkOffset, const torus::Outlet* outlet)
+// keep, when given, is the column's row mask (bit y: raster row y): rows outside it are left as they are.
+// One travelling wave along the cloth, including the lengths hidden by the lettering: its sine and cosine at art
+// column x. Never inlined, so every caller gets the same library calls and the same bits.
+struct Wave { float sin, cos; };
+[[gnu::noinline]] inline Wave waveAt (float phase, int x)
 {
-    // One travelling wave along the cloth, including the lengths hidden by the
-    // lettering. The crest at the ring follows its tilt. A small change in
-    // thickness lets each fold roll as it rises.
     const float along = phase + (200 - x) * .044f;
+    return { std::sin (along), std::cos (along) };
+}
+
+inline void ribbonColumn (const Raster& r, int dx, int x, art::RibbonSpan span, float phase, float travel, float inkOffset, const torus::Outlet* outlet,
+                          uint64_t keep = ~uint64_t (0), const Wave* given = nullptr)
+{
+    // The crest at the ring follows the wave's tilt. A small change in thickness lets each fold roll as it rises.
+    const Wave at = given ? *given : waveAt (phase, x);
     const float gain = span.gain / 255.f;
-    const float wave = std::sin (along), tilt = std::cos (along);
+    const float wave = at.sin, tilt = at.cos;
     const float lift = 3.4f * gain * wave;
     const float stretch = 1.f + .085f * gain * tilt;
     const float mid = (span.top + span.end - 1) * .5f;
@@ -103,6 +115,8 @@ inline void ribbonColumn (const Raster& r, int dx, int x, art::RibbonSpan span, 
     const int top = std::max (0, int (span.top) - 6), end = std::min (56, int (span.end) + 6);
     for (int y = top; y < end; ++y)
     {
+        if (! ((keep >> (y + 3)) & 1))
+            continue;
         // Recover a point on the unwarped cloth, then slide the print along it.
         const float free = std::min (1.f, y / 12.f);
         const float flat = y + free * ((y - mid) * (inverse - 1.f) - lift * inverse);
@@ -130,7 +144,38 @@ inline void ribbonColumn (const Raster& r, int dx, int x, art::RibbonSpan span, 
     }
 }
 
-inline void draw (const Raster& r, int origin, float phase, float travel, float inkOffset, const torus::Outlet* outlet = nullptr)
+// The rows of art column x that the printed lettering covers, whatever the pose (bit y: raster row y). The
+// lettering is drawn last in its column, so these pixels come out the same in every frame.
+inline uint64_t letterRowsOf (int x)
+{
+    uint64_t rows = 0;
+    const auto span = art::ribbon[x];
+    for (int y = 0; y < int (std::size (art::masthead)); ++y)
+    {
+        if (y >= span.top && y < span.end) continue;
+        const int bit = x - 159;
+        if (bit >= 0 && !(art::torusCover[y][bit / 8] & (1 << (bit % 8)))) continue;
+        if (bit >= 0 || printedPixel (x, y) != ink::bg) rows |= uint64_t (1) << (y + 3);
+    }
+    return rows;
+}
+
+inline uint64_t letterRows (int x)
+{
+    static const auto table = [] {
+        std::array<uint64_t, 2 * std::size (art::masthead[0])> rows {};
+        for (int i = 0; i < int (rows.size ()); ++i)
+            rows[i] = letterRowsOf (i);
+        return rows;
+    }();
+    return x >= 0 && x < int (table.size ()) ? table[x] : 0;
+}
+
+// keep, when given, holds a row mask for each of the raster's columns (bit y: row y): the pixels outside it are left
+// as they are, so a caller may keep pixels that come out the same in every frame from an earlier one. waves, when
+// given, holds waveAt (phase, x) for every art column x, worked out earlier.
+inline void draw (const Raster& r, int origin, float phase, float travel, float inkOffset, const torus::Outlet* outlet = nullptr,
+                  const uint64_t* keep = nullptr, const Wave* waves = nullptr)
 {
     const int first = std::max (0, origin - 1);
     const int end = std::min (int (std::size (art::ribbon)), origin + r.w - 1);
@@ -138,8 +183,19 @@ inline void draw (const Raster& r, int origin, float phase, float travel, float 
     {
         const int dx = x + 1 - origin;
         const auto span = art::ribbon[x];
-        if (span.end) ribbonColumn (r, dx, x, span, phase, travel, inkOffset, outlet);
+        const uint64_t rows = keep ? keep[dx] : ~uint64_t (0);
+        if (span.end) ribbonColumn (r, dx, x, span, phase, travel, inkOffset, outlet, rows, waves ? waves + x : nullptr);
         if (x >= int (2 * std::size (art::masthead[0]))) continue;
+        if (keep)
+        {
+            // Only the kept lettering pixels, found from the column's mask.
+            for (uint64_t left = rows & letterRows (x); left; left &= left - 1)
+            {
+                const int y = __builtin_ctzll (left) - 3;
+                r.dot (dx, y + 3, printedPixel (x, y));
+            }
+            continue;
+        }
         for (int y = 0; y < int (std::size (art::masthead)); ++y)
         {
             if (y >= span.top && y < span.end) continue;

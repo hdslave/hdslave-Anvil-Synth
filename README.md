@@ -132,6 +132,20 @@ call cheaper, so a unit with one gains less. All 84 fingerprint scenarios and te
 SP-16 object under qemu-arm, and the SP-16 host tests and their pictures match. `make sp16-math` puts every float
 through the new clamp and rounding and the C library's. 0.11.6 has not been run on the SP-16.
 
+0.11.7 makes the SP-16 screen's moving masthead cheaper, with the same pixels to the bit. The tabs and the RUN pill
+are painted opaque over the masthead, so the masthead pixels under them are no longer drawn; the lettering, which
+comes out the same in every frame, is drawn once and kept; the wire ring's shape and the cloth's wave (a sine and a
+cosine per column, which the toolchain's C library works out in software) are worked out the first time each of the
+160 poses is drawn and kept, about 2.2 MB shared by every Anvil screen. Guest instructions per masthead frame under
+qemu-arm as a Cortex-A9 (Ubuntu's static `arm-linux-gnueabi` build, not the toolchain image): 7,689,956 at rest
+before, 4,588,204 after (playing: 7,931,534 and 4,831,193), and 6,124,872 in the first cycle, while the poses are
+still being worked out. The frame's dirty rectangle, and so what the host uploads, is unchanged (780×77). `make test`
+now also builds `tests/sp16_screen.cpp` twice, once drawing every pixel every frame, and compares 2,400 frames
+of both to the bit, and checks that the masthead's step from its last frame back to its first is no larger than its
+other steps. The SP-16 picture at the top is now one whole 12.8-second masthead cycle at the screen's 40 ms frame
+(the earlier one was 28 frames from the middle of the cycle, played at 50 ms, so it jumped where it looped). These
+are counts in an emulator, not times on a unit; 0.11.7 has not been run on the SP-16.
+
 ## freesp16
 
 A 32-bit ARM build for [freesp16](https://freesp16.github.io/) and [hdslaveOS-16](https://github.com/hdslave/hdslaveOS-16) on the SP-16. The host keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them through `org.sixteen.screen/2` (with dirty rectangles, `request_redraw` and optional `clap.timer-support`) and exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page`, keeping `org.sixteen.screen/1` beside it for v1 hosts. STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
