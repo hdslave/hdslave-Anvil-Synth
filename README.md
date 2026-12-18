@@ -132,7 +132,7 @@ call cheaper, so a unit with one gains less. All 84 fingerprint scenarios and te
 SP-16 object under qemu-arm, and the SP-16 host tests and their pictures match. `make sp16-math` puts every float
 through the new clamp and rounding and the C library's. 0.11.6 has not been run on the SP-16.
 
-0.11.7 makes the SP-16 screen's moving masthead cheaper, with the same pixels to the bit. The tabs and the RUN pill
+0.11.8 makes the SP-16 screen's moving masthead cheaper, with the same pixels to the bit, and hardens the audio entry points (null channel guards; page presses die on deactivate/reset while their reports survive). The tabs and the RUN pill
 are painted opaque over the masthead, so the masthead pixels under them are no longer drawn; the lettering, which
 comes out the same in every frame, is drawn once and kept; the wire ring's shape and the cloth's wave (a sine and a
 cosine per column, which the toolchain's C library works out in software) are worked out the first time each of the
@@ -144,7 +144,7 @@ now also builds `tests/sp16_screen.cpp` twice, once drawing every pixel every fr
 of both to the bit, and checks that the masthead's step from its last frame back to its first is no larger than its
 other steps. The SP-16 picture at the top is now one whole 12.8-second masthead cycle at the screen's 40 ms frame
 (the earlier one was 28 frames from the middle of the cycle, played at 50 ms, so it jumped where it looped). These
-are counts in an emulator, not times on a unit; 0.11.7 has not been run on the SP-16.
+are counts in an emulator, not times on a unit; 0.11.8 has not been run on the SP-16.
 
 ## freesp16
 

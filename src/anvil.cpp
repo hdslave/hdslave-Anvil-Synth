@@ -654,10 +654,28 @@ bool pluginActivate (const clap_plugin* plugin, double rate, uint32_t, uint32_t 
     return true;
 }
 
-void pluginDeactivate (const clap_plugin* plugin) { of (plugin).active = false; }
+void pluginDeactivate (const clap_plugin* plugin)
+{
+    auto& p = of (plugin);
+    // Pending presses/auditions die with the deactivate: a press stamped in rendered frames would
+    // otherwise still look fresh at reactivation (no frames render while inactive). Queued screen
+    // reports and refused button releases SURVIVE, as they must: they are told at the next flush (the
+    // host's copy, e.g. a button seen pressed, must still get its release).
+    p.presses.store (0, std::memory_order_relaxed);
+    p.audition.store (-1, std::memory_order_relaxed);
+    p.pressFrame.store (-1, std::memory_order_relaxed);
+    p.active = false;
+}
 bool pluginStart (const clap_plugin*) { return true; }
 void pluginStop (const clap_plugin*) {}
-void pluginReset (const clap_plugin* plugin) { of (plugin).engine.reset(); }
+void pluginReset (const clap_plugin* plugin)
+{
+    auto& p = of (plugin);
+    p.presses.store (0, std::memory_order_relaxed);
+    p.audition.store (-1, std::memory_order_relaxed);
+    p.pressFrame.store (-1, std::memory_order_relaxed);
+    p.engine.reset();
+}
 
 // Denormals: flush them to zero for the block (the filter and envelopes decay into them), as the FPU had it after.
 struct FlushDenormals
@@ -683,7 +701,10 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
     auto& p = of (plugin);
     FlushDenormals flush;
     const uint32_t frames = process->frames_count;
-    if (process->audio_outputs_count < 1 || process->audio_outputs[0].channel_count < 1)
+    if (process->audio_outputs_count < 1 || process->audio_outputs == nullptr
+        || process->audio_outputs[0].channel_count < 1 || process->audio_outputs[0].data32 == nullptr
+        || process->audio_outputs[0].data32[0] == nullptr
+        || (process->audio_outputs[0].channel_count > 1 && process->audio_outputs[0].data32[1] == nullptr))
         return CLAP_PROCESS_ERROR;
     float* left = process->audio_outputs[0].data32[0];
     float* right = process->audio_outputs[0].channel_count > 1 ? process->audio_outputs[0].data32[1] : nullptr;
