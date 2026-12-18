@@ -2,7 +2,8 @@
 # Build inside a Linux arm64 image with ./build.sh, which runs `make all test`.
 #   make            build/Anvil.clap
 #   make test       the tests against the built plug-in (tests/host.cpp) and the sound's fingerprint
-#                   (tests/fingerprint.cpp: the output to the bit, against tests/fingerprint.txt)
+#                   (tests/fingerprint.cpp: the output to the bit, against tests/fingerprint.txt), and the SP-16
+#                   screen's frames against its reference build (tests/sp16_screen.cpp)
 #   make bench      build/bench: renders a busy pattern; tools/bench.sh counts its instructions
 #   make sanitize   the tests and the fingerprint's scenarios under AddressSanitizer and UBSan (build/asan)
 # The host tests also load build/test/Anvil-loadhook.clap, the plug-in with a test hook in its loads (never shipped;
@@ -41,9 +42,22 @@ $(OUT)/fingerprint: tests/fingerprint.cpp tests/fingerprint_scenarios.h tests/re
 	@mkdir -p $(OUT)
 	$(CXX) -std=c++17 -O2 $(WARN) -Ithird_party/clap/include tests/fingerprint.cpp -ldl -o $@
 
-test: $(OUT)/Anvil.clap $(OUT)/test/Anvil-loadhook.clap $(OUT)/host $(OUT)/fingerprint
+# The SP-16 screen on its own, and the same screen drawing every pixel every frame (ANVIL_SP16_REFERENCE): their frames
+# must match to the bit.
+$(OUT)/sp16-screen: tests/sp16_screen.cpp $(HEADERS) Makefile
+	@mkdir -p $(OUT)
+	$(CXX) -std=c++17 $(OPT) $(WARN) -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_screen.cpp -o $@
+
+$(OUT)/sp16-screen-reference: tests/sp16_screen.cpp $(HEADERS) Makefile
+	@mkdir -p $(OUT)
+	$(CXX) -std=c++17 $(OPT) $(WARN) -DANVIL_SP16_REFERENCE -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_screen.cpp -o $@
+
+test: $(OUT)/Anvil.clap $(OUT)/test/Anvil-loadhook.clap $(OUT)/host $(OUT)/fingerprint $(OUT)/sp16-screen $(OUT)/sp16-screen-reference
 	$(OUT)/host $(OUT)/Anvil.clap $(OUT) $(OUT)/test/Anvil-loadhook.clap
 	$(OUT)/fingerprint $(OUT)/Anvil.clap tests/fingerprint.txt > /dev/null
+	$(OUT)/sp16-screen > $(OUT)/sp16-screen.txt
+	$(OUT)/sp16-screen-reference > $(OUT)/sp16-screen-reference.txt
+	cmp $(OUT)/sp16-screen.txt $(OUT)/sp16-screen-reference.txt
 
 # The sound's hashes after a change meant to change the sound (see tests/fingerprint.cpp).
 fingerprint-update: $(OUT)/Anvil.clap $(OUT)/fingerprint

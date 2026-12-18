@@ -29,7 +29,8 @@ public:
     static constexpr int height = SIXTEEN_SCREEN_DEFAULT_HEIGHT;
     static constexpr uint32_t remotePageCount = 15; // 8 step pages (0..7) + 7 synth/seq banks (8..14)
     // Tab row. The tests press these centres: STEPS (378, 40), VCO (450, 40), MIX (522, 40).
-    static constexpr int tabX = 344, tabY = 30, tabW = 68, tabH = 38, tabPitch = 72;
+    static constexpr int tabX = 344, tabY = 30, tabW = 68, tabH = 38, tabPitch = 72, tabRadius = 6;
+    static constexpr int pillX = 705, pillY = 3, pillW = 67, pillH = 20, pillRadius = 5; // the RUN / STOP state
     static constexpr int laneLeft = 68, laneW = 87;
     static constexpr int stepGridBottom = height - 13;
     static constexpr int pitchZero = 159, pitchTravel = 24, velocityBottom = 254, velocityTravel = 33;
@@ -366,6 +367,172 @@ private:
     Ink mastTile[160 * (artHeight + 1)];
     static constexpr int titleInset = hdui::art::sp16TitleInset;
     Ink mastArt[artHeight][artWidth + titleInset];
+    // Where each canvas column of the masthead samples the art (8.8 fixed point) and how far it fades to the base.
+    struct Sample { int sx; unsigned fade; };
+    static constexpr std::array<Sample, width> xMap = [] {
+        auto ease = [](float t) {
+            t = std::clamp (t, 0.f, 1.f);
+            return t * t * (3.f - 2.f * t);
+        };
+        std::array<Sample, width> samples {};
+        for (int x = 0; x < width; ++x)
+        {
+            const int artX = x - titleInset;
+            const int sx = titleInset * 256 + artX * (artWidth - 1) * 256 / (width - 1);
+            const float fade = .72f * ease ((artX - 239.f) / 178.f) + .12f * ease ((artX - 417.f) / 362.f);
+            samples[x] = {sx, (unsigned) (fade * 256.f + .5f)};
+        }
+        return samples;
+    }();
+    static constexpr int fadeStart = [] { // the first canvas column that fades; none before it does
+        int x = 0;
+        while (x < width && xMap[x].fade == 0) ++x;
+        for (int after = x; after < width; ++after)
+            if (xMap[after].fade == 0) return 0; // a gap in the fade: fade (or not) column by column everywhere
+        return x;
+    }();
+    static constexpr int artRowOf (int y) { return y * (artHeight - 1) * 256 / (mastHeight - 1); } // 8.8 fixed point
+
+    // What a masthead frame needs to draw. The chrome paints its tabs and status pill opaque over the masthead, so
+    // the canvas pixels under them (shown leaves them out) and the art pixels only they sample are never seen. The
+    // lettering is drawn last in its column, so its pixels are the same in every frame: after the first frame they
+    // stay in mastArt. keep holds, for each mastArt column, the rows still drawn every frame (bit y: row y): those
+    // seen and not lettering, and the glint's box, which is drawn over the lettering.
+#ifdef ANVIL_SP16_REFERENCE // tests/sp16_screen.cpp: every pixel drawn every frame, nothing reused, to compare against
+    static constexpr bool reference = true;
+#else
+    static constexpr bool reference = false;
+#endif
+    struct Run { int16_t from, to; };
+    struct Runs
+    {
+        static constexpr int capacity = 16;
+        Run runs[capacity] {};
+        int count = 0;
+        const Run* begin () const { return runs; }
+        const Run* end () const { return runs + count; }
+    };
+    struct Cull
+    {
+        Runs shown[mastHeight];       // canvas columns painted on each masthead row
+        Runs across[artHeight];       // canvas columns each art row is stretched across
+        uint64_t keep[artWidth + titleInset] {};
+    };
+    // The wire's 160 poses, each traced the first time it is drawn (about 1.2 MB in all, shared by every Anvil
+    // screen): the trace depends on the pose alone, and is most of the ring's cost.
+    static const hdui::torus::Trace& traced (int pose, float phase)
+    {
+        static hdui::torus::Trace poses[hdui::torus::frames];
+        static bool done[hdui::torus::frames];
+        if (reference || ! done[pose])
+        {
+            hdui::torus::trace (poses[pose], phase);
+            done[pose] = true;
+        }
+        return poses[pose];
+    }
+
+    // The cloth's wave at every art column for each of the 160 poses, worked out the first time a pose is drawn
+    // (about 0.95 MB, shared like the wire's): on the unit each is a sine and a cosine from the C library, in software.
+    using Waves = std::array<hdui::masthead::Wave, std::size (hdui::art::ribbon)>;
+    static const hdui::masthead::Wave* waves (int pose, float phase)
+    {
+        static Waves poses[hdui::torus::frames];
+        static bool done[hdui::torus::frames];
+        if (reference || ! done[pose])
+        {
+            for (int x = 0; x < int (poses[pose].size ()); ++x)
+                poses[pose][x] = hdui::masthead::waveAt (phase, x);
+            done[pose] = true;
+        }
+        return poses[pose].data ();
+    }
+
+    static Runs runsOf (const bool* on, int n)
+    {
+        Runs out;
+        for (int x = 0; x < n;)
+        {
+            if (! on[x]) { ++x; continue; }
+            int to = x;
+            while (to < n && on[to]) ++to;
+            if (out.count == Runs::capacity) // more gaps than expected: draw the whole row, which is never wrong
+                return Runs { { { 0, (int16_t) n } }, 1 };
+            out.runs[out.count++] = { (int16_t) x, (int16_t) to };
+            x = to;
+        }
+        return out;
+    }
+    static const Cull& cull ()
+    {
+        static const Cull built = [] {
+            Cull m;
+            static bool hidden[mastHeight][width];
+            // The opaque part of Canvas::rounded, one pixel narrower on the curved rows so that rounding in its
+            // square root can never make it claim a pixel the chrome only blends.
+            auto opaque = [](int x, int y, int wide, int high, int radius) {
+                const int r = std::min ({radius, wide / 2, high / 2});
+                auto span = [&](int row, int inset) {
+                    if (row < 0 || row >= mastHeight) return;
+                    for (int i = std::max (0, x + inset); i < std::min (width, x + wide - inset); ++i)
+                        hidden[row][i] = true;
+                };
+                for (int row = y + r; row < y + high - r; ++row)
+                    span (row, 0);
+                for (int j = 0; j < r; ++j)
+                {
+                    const float dy = r - j - 0.5f;
+                    const int inset = hdui::ceilInt (r - std::sqrt (r * r - dy * dy)) + 1;
+                    span (y + j, inset);
+                    span (y + high - 1 - j, inset);
+                }
+            };
+            for (int i = 0; i < TabCount && ! reference; ++i)
+                opaque (tabX + i * tabPitch, tabY, tabW, tabH, tabRadius);
+            if (! reference)
+                opaque (pillX, pillY, pillW, pillH, pillRadius);
+
+            static bool needed[artHeight][artWidth + titleInset], across[artHeight][width];
+            for (int y = 0; y < mastHeight; ++y)
+            {
+                bool shown[width];
+                const int sy = artRowOf (y), upper = sy >> 8, lower = std::min (upper + 1, artHeight - 1);
+                for (int x = 0; x < width; ++x)
+                {
+                    shown[x] = ! hidden[y][x];
+                    if (! shown[x]) continue;
+                    const int left = xMap[x].sx >> 8, right = std::min (left + 1, artWidth + titleInset - 1);
+                    for (int row : {upper, lower})
+                    {
+                        needed[row][left] = needed[row][right] = true;
+                        across[row][x] = true;
+                    }
+                }
+                m.shown[y] = runsOf (shown, width);
+            }
+            for (int row = 0; row < artHeight; ++row)
+                m.across[row] = runsOf (across[row], width);
+
+            // The lettering's art column x lands in mastArt column titleInset + 1 + x (masthead::draw's dx).
+            const int glintLeft = titleInset + 160 + hdui::masthead::glintX - hdui::masthead::glintReachX;
+            const int glintRight = titleInset + 160 + hdui::masthead::glintX + hdui::masthead::glintReachX;
+            for (int col = 0; col < artWidth + titleInset; ++col)
+            {
+                const uint64_t letters = reference ? 0 : hdui::masthead::letterRows (col - titleInset - 1);
+                for (int row = 0; row < artHeight; ++row)
+                {
+                    const bool glintBox = col >= glintLeft && col <= glintRight
+                                          && std::abs (row - hdui::masthead::glintY) <= hdui::masthead::glintReachY;
+                    const bool lettering = (letters >> row) & 1;
+                    if (needed[row][col] && (! lettering || glintBox))
+                        m.keep[col] |= uint64_t (1) << row;
+                }
+            }
+            return m;
+        }();
+        return built;
+    }
+
     int tab = Steps, bankVco = 0, bankSeq = 0, picked = 0;
     int step = 0;
     bool running = false, painted = false;
@@ -375,6 +542,7 @@ private:
     int dragX = 0, dragY = 0;
     int flashBtn = 0, flashFrames = 0;
     uint32_t motionStart = 0;
+    bool mastReady = false; // mastArt holds a whole frame, lettering included
     int lastPose = -1, lastGlint = -2;
     int shownStep = -1, shownTab = -1, shownVco = -1, shownSeq = -1, shownPicked = -1, shownLength = -1;
     bool shownRunning = false, shownRunParam = false;
@@ -537,27 +705,41 @@ private:
         const float phase = cycle * hdui::torus::tau;
         const float travel = 2.f * cycle;
         const hdui::print::Drift drift (pose * hdui::torus::tau / hdui::masthead::frames);
+        // After the first frame only the kept pixels are drawn (see Cull): the rest are either the lettering, the same
+        // in every frame and already in mastArt, or hidden under the chrome's opaque tabs and never shown.
+        const uint64_t* keep = mastReady && ! reference ? cull ().keep : nullptr;
+        const hdui::masthead::Wave* wave = waves (pose % hdui::torus::frames, phase);
         // Compose at the artwork's authored coordinates so the cloth, wire and glint stay registered.
         for (int origin = 0; origin < artWidth;)
         {
             const int tileW = origin == 160 ? 80 : std::min (160, artWidth - origin);
+            const uint64_t* kept = keep ? keep + titleInset + origin : nullptr;
             hdui::Raster r {mastTile, tileW, artHeight + 1};
             std::fill_n (mastTile + artHeight * tileW, tileW, hdui::ink::bg);
             if (origin < hdui::art::sp16TailOrigin)
-                hdui::print::underprint (r, origin, drift);
+                hdui::print::underprint (r, origin, drift, hdui::art::contours, kept);
             else
-                hdui::print::underprint (r, origin - hdui::art::sp16TailOrigin, drift, hdui::art::sp16ContourTail);
+                hdui::print::underprint (r, origin - hdui::art::sp16TailOrigin, drift, hdui::art::sp16ContourTail, kept);
             if (origin == 160)
             {
-                hdui::torus::Outlet outlet;
-                hdui::torus::draw (r, phase, outlet, drift.inkOffset);
-                hdui::masthead::draw (r, origin, phase, travel, drift.inkOffset, &outlet);
+                const hdui::torus::Trace& wire = traced (pose % hdui::torus::frames, phase);
+                hdui::torus::printMesh (r, wire.mesh, drift.inkOffset);
+                hdui::masthead::draw (r, origin, phase, travel, drift.inkOffset, &wire.outlet, kept, wave);
                 hdui::masthead::drawGlint (r, glint);
             }
             else
-                hdui::masthead::draw (r, origin, phase, travel, drift.inkOffset);
-            for (int y = 0; y < artHeight; ++y)
-                std::copy_n (mastTile + y * tileW, tileW, mastArt[y] + titleInset + origin);
+                hdui::masthead::draw (r, origin, phase, travel, drift.inkOffset, nullptr, kept, wave);
+            if (! kept)
+                for (int y = 0; y < artHeight; ++y)
+                    std::copy_n (mastTile + y * tileW, tileW, mastArt[y] + titleInset + origin);
+            else // the kept pixels alone, a column at a time from its mask (in 32-bit halves: cheap on 32-bit ARM)
+                for (int x = 0; x < tileW; ++x)
+                    for (int half = 0; half < 2; ++half)
+                        for (uint32_t left = uint32_t (kept[x] >> (32 * half)); left; left &= left - 1)
+                        {
+                            const int y = 32 * half + __builtin_ctz (left);
+                            mastArt[y][titleInset + origin + x] = mastTile[y * tileW + x];
+                        }
             origin += tileW;
         }
         // The original crop begins one column before its first printed check.
@@ -571,28 +753,14 @@ private:
                                           phase, travel, drift.inkOffset, nullptr);
         for (int y = 0; y < artHeight; ++y)
             std::copy_n (mastTile + y * leadWidth, leadWidth, mastArt[y]);
+        mastReady = true;
     }
 
     void paintMast (Canvas& c) const
     {
-        struct Sample { int sx; unsigned fade; };
-        static constexpr auto xMap = [] {
-            auto ease = [](float t) {
-                t = std::clamp (t, 0.f, 1.f);
-                return t * t * (3.f - 2.f * t);
-            };
-            std::array<Sample, width> samples {};
-            for (int x = 0; x < width; ++x)
-            {
-                const int artX = x - titleInset;
-                const int sx = titleInset * 256 + artX * (artWidth - 1) * 256 / (width - 1);
-                const float fade = .72f * ease ((artX - 239.f) / 178.f) + .12f * ease ((artX - 417.f) / 362.f);
-                samples[x] = {sx, (unsigned) (fade * 256.f + .5f)};
-            }
-            return samples;
-        }();
         const int maxY = std::min (mastHeight, c.h);
         const int maxX = std::min (width, c.w);
+        const Cull& m = cull ();
         // Each art row is stretched across once and kept for the canvas rows it lies under or over (the art's 59
         // rows fill 76): the same blends as taking both rows' neighbours for every pixel, a third fewer of them.
         Ink across[2][width];
@@ -604,25 +772,33 @@ private:
                 slot = held[0] < held[1] ? 0 : 1; // the older row: canvas rows only ever move down the art
                 held[slot] = artRow;
                 const Ink* art = mastArt[artRow];
-                for (int x = 0; x < maxX; ++x)
+                Ink* out = across[slot];
+                for (const Run& run : m.across[artRow])
                 {
-                    const int sx = xMap[x].sx, left = sx >> 8, right = std::min (left + 1, artWidth + titleInset - 1);
-                    across[slot][x] = hdui::print::mix (art[left], art[right], sx & 255);
+                    const int end = std::min (int (run.to), width); // a local bound, so the loop is vectorized
+                    for (int x = run.from; x < end; ++x)
+                    {
+                        const int sx = xMap[x].sx, left = sx >> 8, right = std::min (left + 1, artWidth + titleInset - 1);
+                        out[x] = hdui::print::mix (art[left], art[right], sx & 255);
+                    }
                 }
             }
             return across[slot];
         };
         for (int y = 0; y < maxY; ++y)
         {
-            const int sy = y * (artHeight - 1) * 256 / (mastHeight - 1);
+            const int sy = artRowOf (y);
             const Ink* upper = stretched (sy >> 8);
             const Ink* lower = stretched (std::min ((sy >> 8) + 1, artHeight - 1));
             Ink* row = c.px + y * c.stride;
-            for (int x = 0; x < maxX; ++x)
+            for (const Run& run : m.shown[y]) // the chrome's opaque tabs are painted over the rest
             {
-                const Ink colour = hdui::print::mix (upper[x], lower[x], sy & 255);
-                const unsigned fade = xMap[x].fade;
-                row[x] = fade ? hdui::print::mix (colour, sp16::base, fade) : colour; // no fade: the colour itself
+                const int end = std::min (int (run.to), maxX);
+                int x = run.from;
+                for (; x < std::min (end, fadeStart); ++x) // no fade yet: the colour itself
+                    row[x] = hdui::print::mix (upper[x], lower[x], sy & 255);
+                for (; x < end; ++x)
+                    row[x] = hdui::print::mix (hdui::print::mix (upper[x], lower[x], sy & 255), sp16::base, xMap[x].fade);
             }
         }
     }
@@ -650,14 +826,14 @@ private:
         std::snprintf (pos, sizeof pos, "%02d / %02d", step + 1, len);
         c.text (638, 8, pos, secondary);
         const char* stateText = value (ParamId::run) < 0.5f ? "STOP" : (live ? "RUN" : "ARMED");
-        c.rounded (705, 3, 67, 20, 5, live ? lime : tile);
-        c.center (705, 8, 67, stateText, live ? base : secondary);
+        c.rounded (pillX, pillY, pillW, pillH, pillRadius, live ? lime : tile);
+        c.center (pillX, 8, pillW, stateText, live ? base : secondary);
 
         for (int i = 0; i < TabCount; ++i)
         {
             const int x = tabX + i * tabPitch;
             const bool on = i == tab;
-            c.rounded (x, tabY, tabW, tabH, 6, on ? lime : tile);
+            c.rounded (x, tabY, tabW, tabH, tabRadius, on ? lime : tile);
             c.center (x, tabY + 12, tabW, tabNames[i], on ? base : secondary, Control);
             if (i == Vco || i == Seq)
             {
