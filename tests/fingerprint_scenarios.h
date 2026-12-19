@@ -187,8 +187,8 @@ std::vector<Scenario> scenarios()
     opened.name = "opened";
     opened.opened = true;
     list.push_back (opened);
-    // 0.10.0: the owner's four patches from the MPC.
-    for (const char* key : { "digits", "gel", "snapperz", "woodblock" })
+    // The owner's four MPC patches (0.10.0), followed by Zinc Hats Alt.
+    for (const char* key : { "digits", "gel", "snapperz", "woodblock", "zinc-hats" })
     {
         Scenario s;
         s.name = std::string ("preset-") + key;

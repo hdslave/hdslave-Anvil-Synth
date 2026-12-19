@@ -23,6 +23,9 @@ notices. The MPC Sample and SP-16 builds have their own `v…` [releases](https:
 
 ## Changes
 
+Zinc Hats Alt follows Woodblock in the factory list. It keeps the Metal Hats pattern and uses a short low-pass sweep
+for a darker ring around 1.8 kHz. The thirteen earlier patches keep their keys and values.
+
 Version 0.6.0 has the MPC and SP-16 builds' presets: the same thirteen, in the same order and under the same keys,
 HYPNOTIK first, and a new Anvil opens on HYPNOTIK's values as it does there. Through 0.5.7 the desktop build still had
 the ten presets of the MPC build's 0.2 to 0.7 and opened at the parameters' defaults. The keys the MPC build retired
@@ -31,10 +34,10 @@ with an earlier desktop build keeps its own values, so it sounds as it did. `src
 `../src/presets.h`, byte for byte: `preset_test` fails if the two differ, and checks the list, the retired keys, and
 that a new Anvil and each of the owner's MPC patches save exactly the bytes they saved on the MPC.
 
-The panel's preset box names HYPNOTIK (`01/13`) in a new Anvil, and the preset the panel's own `<` `>` or list, or a
+The panel's preset box names HYPNOTIK (`01/14`) in a new Anvil, and the preset the panel's own `<` `>` or list, or a
 host loading Anvil's CLAP presets, loaded last. Once a saved state loads (a project reopening, or a host's own preset
-file), it names none (`00/13 CUSTOM`; the other hdslave desktop panels say DEFAULT there), and `<` `>` start again
-from the ends of the list. `host_test` checks the thirteen the panel lists and which of them the box names after each
+file), it names none (`00/14 CUSTOM`; the other hdslave desktop panels say DEFAULT there), and `<` `>` start again
+from the ends of the list. `host_test` checks the fourteen the panel lists and which of them the box names after each
 kind of load; it does not read the box's text.
 
 A preset sets the same values as on the MPC, but the desktop engine is an older copy of the MPC build's (it lacks the

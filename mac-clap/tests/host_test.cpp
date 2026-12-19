@@ -1062,11 +1062,11 @@ bool testOnePlugin (const std::string& clapPath, const std::string& snapDir)
     {
         if (!dbg->ui_open (plug)) return false;
         pPresets = dbg->preset_count (plug);
-        // The panel lists the MPC build's thirteen presets, in its order, HYPNOTIK first (0.6.0; tests/preset_test.cpp
+        // The panel lists the MPC build's fourteen presets, in its order, HYPNOTIK first (0.6.0; tests/preset_test.cpp
         // holds their values and the opening patch to the MPC's saved bytes).
         static const char* const expectedKeys[] = { "hypnotik", "fm-perc", "sync-bass", "acid-steps", "growl-morph",
                                                     "ratio-steps", "tidal-morph", "glass-bells", "metal-hats", "digits",
-                                                    "gel", "snapperz", "woodblock" };
+                                                    "gel", "snapperz", "woodblock", "zinc-hats" };
         if (pPresets != int (sizeof (expectedKeys) / sizeof (expectedKeys[0])))
         {
             std::fprintf (stderr, "FAIL: the panel lists %d presets, not the MPC build's %d\n", pPresets,

@@ -519,10 +519,10 @@ void testPresets()
     // 0.10.0: Acid Steps is called Swing Line, under its old key; the owner's four patches from the MPC at the end.
     CHECK ((names == std::vector<std::string> { "HYPNOTIK", "FM Perc", "Sync Bass", "Swing Line", "Growl Morph", "Ratio Steps",
                                                 "Tidal Morph", "Glass Bells", "Metal Hats", "DIGITS", "Gel", "Snapperz",
-                                                "Woodblock" }));
+                                                "Woodblock", "Zinc Hats Alt" }));
     CHECK ((keys == std::vector<std::string> { "hypnotik", "fm-perc", "sync-bass", "acid-steps", "growl-morph", "ratio-steps",
                                                "tidal-morph", "glass-bells", "metal-hats", "digits", "gel", "snapperz",
-                                               "woodblock" }));
+                                               "woodblock", "zinc-hats" }));
 
     Instance a;
     CHECK (a.presets != nullptr);
@@ -2036,6 +2036,7 @@ void demos (const std::string& folder)
         { "demo-gel.wav", "gel", { { "VCO Decay", 0.359 }, { "VCO EG > FM 1-2 Amt", 0.024000049 }, { "VCO 1 Freq", 0.276 }, { "VCO 2 Freq", 0.45 }, { "VCO 2 EG Amt", 0.6 }, { "Hard Sync", 1.0 }, { "VCO 1 Level", 0.3 }, { "VCO 2 Level", 0.9 }, { "Cutoff", 0.371 }, { "Resonance", 0.55 }, { "VCF Decay", 0.559 }, { "VCF EG Amt", 0.814 }, { "VCA EG", 1.0 }, { "VCA Decay", 0.5 }, { "Clock Div", 5.0 }, { "Pitch 3", 0.5 }, { "Pitch 5", -0.4 }, { "Pitch 8", 0.25 } } },
         { "demo-snapperz.wav", "snapperz", { { "VCO Decay", 0.181 }, { "VCO EG > FM 1-2 Amt", 1.0 }, { "VCO 1 Freq", 0.0 }, { "VCO 1 EG Amt", 1.0 }, { "VCO 1 Wave", 1.0 }, { "VCO 2 Freq", 0.419 }, { "VCO 2 EG Amt", 0.678 }, { "VCO 2 Wave", 1.0 }, { "Seq Pitch Mod", 2.0 }, { "VCO 1 Level", 0.0 }, { "VCO 2 Level", 1.0 }, { "Cutoff", 1.0 }, { "Resonance", 0.598 }, { "VCF Decay", 0.559 }, { "VCF EG Amt", 1.0 }, { "VCA Decay", 0.548 }, { "Volume", 0.606 }, { "Clock Div", 5.0 }, { "Pitch 1", -0.222 }, { "Pitch 2", 0.20000005 }, { "Pitch 3", 0.51199996 }, { "Pitch 4", 0.73399997 }, { "Pitch 5", 0.666 }, { "Pitch 6", 0.57000005 }, { "Pitch 7", 0.24399996 }, { "Pitch 8", 0.36800003 }, { "Velocity 2", 0.689 }, { "Velocity 3", 0.599 }, { "Velocity 4", 0.338 }, { "Velocity 6", 0.675 }, { "Velocity 7", 0.61 }, { "Velocity 8", 0.448 } } },
         { "demo-woodblock.wav", "woodblock", { { "VCO Decay", 0.0 }, { "1-2 FM Amt", 0.551 }, { "VCO EG > FM 1-2 Amt", 1.0 }, { "VCO 1 Freq", 0.692 }, { "VCO 1 EG Amt", -0.102 }, { "VCO 1 Wave", 1.0 }, { "VCO 2 Freq", 0.414 }, { "VCO 2 EG Amt", 0.32200003 }, { "VCO 2 Wave", 1.0 }, { "Seq Pitch Mod", 2.0 }, { "VCO 1 Level", 0.0 }, { "VCO 2 Level", 1.0 }, { "Cutoff", 0.543 }, { "Resonance", 0.598 }, { "VCF Decay", 0.256 }, { "VCF EG Amt", 0.76400006 }, { "VCA Decay", 0.547 }, { "Volume", 0.606 }, { "Clock Div", 5.0 }, { "Pitch 1", 0.576 }, { "Pitch 2", 0.544 }, { "Pitch 3", 0.51199996 }, { "Pitch 4", 0.73399997 }, { "Pitch 5", 0.666 }, { "Pitch 6", 0.57000005 }, { "Pitch 7", 0.24399996 }, { "Pitch 8", 0.36800003 }, { "Velocity 2", 0.689 }, { "Velocity 3", 0.599 }, { "Velocity 4", 0.338 }, { "Velocity 6", 0.675 }, { "Velocity 7", 0.61 }, { "Velocity 8", 0.448 } } },
+        { "demo-zinc-hats.wav", "zinc-hats", { { "Seq Pitch Mod", 2.0 }, { "VCO 1 Freq", 0.5809 }, { "VCO 1 Wave", 1.0 }, { "VCO 1 Level", 0.636 }, { "VCO 1 EG Amt", 0.0 }, { "VCO 2 Freq", 0.8131 }, { "VCO 2 Level", 1.0 }, { "VCO 2 EG Amt", 0.0 }, { "1-2 FM Amt", 0.5155 }, { "VCO Decay", 0.2 }, { "Noise Level", 0.6138 }, { "VCF Mode", 0.0 }, { "Cutoff", 0.7331 }, { "Resonance", 0.6548 }, { "VCF EG Amt", 0.5539 }, { "VCF Decay", 0.0295 }, { "VCA Decay", 0.2729 }, { "Volume", 0.8 }, { "Clock Div", 5.0 }, { "Pitch 2", 0.01 }, { "Pitch 3", -0.008 }, { "Pitch 4", 0.015 }, { "Pitch 6", 0.006 }, { "Pitch 7", -0.012 }, { "Pitch 8", 0.02 }, { "Velocity 2", 0.35 }, { "Velocity 3", 0.65 }, { "Velocity 4", 0.35 }, { "Velocity 5", 0.9 }, { "Velocity 6", 0.35 }, { "Velocity 7", 0.65 }, { "Velocity 8", 0.5 } } },
     };
     for (auto& demo : list)
     {
@@ -2054,6 +2055,18 @@ void demos (const std::string& folder)
         a.render (48000 * 8, 128, l, r, t);
         b.render (48000 * 8, 128, l2, r2, t);
         CHECK (l == l2 && r == r2);
+        if (std::strcmp (demo.preset, "zinc-hats") == 0)
+        {
+            // The accented first hat reaches 90% of its energy between the 11 and 16 ms marks.
+            double energy = 0.0, at11 = 0.0, at16 = 0.0;
+            for (int i = 0; i < 6000; ++i) // one sixteenth at 120 bpm, 48 kHz
+            {
+                energy += l2[i] * l2[i];
+                if (i + 1 == 11 * 48) at11 = energy;
+                if (i + 1 == 16 * 48) at16 = energy;
+            }
+            CHECK (at11 < 0.9 * energy && at16 > 0.9 * energy);
+        }
         const auto path = folder + "/" + demo.file;
         CHECK (writeWav (path.c_str(), l2, r2, 48000));
     }

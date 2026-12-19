@@ -195,12 +195,24 @@ constexpr PresetValue woodblock[] = {
     { pitch7, 0.24399996f }, { pitch8, 0.36800003f }, { velocity2, 0.689f }, { velocity3, 0.599f },
     { velocity4, 0.338f }, { velocity6, 0.675f }, { velocity7, 0.61f }, { velocity8, 0.448f }
 };
+
+// Zinc Hats Alt keeps Metal Hats' accents and step pitches. A triangle on VCO 1, less FM and a short low-pass
+// sweep bring the ring down around 1.8 kHz while the noise gives the strike a bright edge.
+constexpr PresetValue zincHats[] = {
+    { seqPitchMod, 2.0f }, { vco1Freq, 0.5809f }, { vco1Wave, 1.0f }, { vco1Level, 0.636f }, { vco1EgAmt, 0.0f }, { vco2Freq, 0.8131f },
+    { vco2Level, 1.0f }, { vco2EgAmt, 0.0f }, { fmAmt, 0.5155f }, { vcoDecay, 0.2f }, { noiseLevel, 0.6138f },
+    { vcfMode, 0.0f }, { cutoff, 0.7331f }, { resonance, 0.6548f }, { vcfEgAmt, 0.5539f }, { vcfDecay, 0.0295f },
+    { vcaDecay, 0.2729f }, { volume, 0.8f }, { clockDiv, 5.0f }, { pitch2, 0.01f }, { pitch3, -0.008f },
+    { pitch4, 0.015f }, { pitch6, 0.006f }, { pitch7, -0.012f }, { pitch8, 0.02f }, { velocity2, 0.35f },
+    { velocity3, 0.65f }, { velocity4, 0.35f }, { velocity5, 0.9f }, { velocity6, 0.35f }, { velocity7, 0.65f },
+    { velocity8, 0.5f }
+};
 } // namespace presetValues
 
 #define ANVIL_PRESET(name, key, list) Preset { name, key, list, (uint32_t) (sizeof (list) / sizeof (list[0])) }
 // The presets, in the order preset discovery lists them. HYPNOTIK leads it (0.9.0, the owner's choice), and is the
 // sound a new Anvil opens with; the rest keep their order after it, and later presets go at the end. A host may sort
-// them: hdslaveOS's PRESETS page lists them by name, A to Z (HYPNOTIK sixth of the thirteen), its user presets after them.
+// them: hdslaveOS's PRESETS page lists them by name, A to Z (HYPNOTIK sixth of the fourteen), its user presets after them.
 inline const Preset presetTable[] = {
     ANVIL_PRESET ("HYPNOTIK", "hypnotik", presetValues::hypnotik),
     ANVIL_PRESET ("FM Perc", "fm-perc", presetValues::fmPerc),
@@ -217,6 +229,7 @@ inline const Preset presetTable[] = {
     ANVIL_PRESET ("Gel", "gel", presetValues::gel),
     ANVIL_PRESET ("Snapperz", "snapperz", presetValues::snapperz),
     ANVIL_PRESET ("Woodblock", "woodblock", presetValues::woodblock),
+    ANVIL_PRESET ("Zinc Hats Alt", "zinc-hats", presetValues::zincHats),
 };
 #undef ANVIL_PRESET
 constexpr uint32_t presetCount = sizeof (presetTable) / sizeof (presetTable[0]);

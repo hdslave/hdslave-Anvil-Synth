@@ -1,8 +1,8 @@
 // The desktop plug-in's factory presets (src/anvil.cpp and src/presets.h, compiled into this test) are the MPC and
-// SP-16 builds' own, from 0.6.0: the same thirteen, in the same order, under the same keys, to the bit. Before 0.6.0 the
+// SP-16 builds' own, the same fourteen, in the same order, under the same keys, to the bit. Before 0.6.0 the
 // desktop copy still had the ten of the MPC build's 0.2 to 0.7, and a new Anvil opened at the parameters' defaults.
 //   - src/presets.h is the MPC build's ../src/presets.h, byte for byte, so the two cannot drift apart;
-//   - preset discovery lists the thirteen, HYPNOTIK first, as the MPC build does;
+//   - preset discovery lists the fourteen, HYPNOTIK first, as the MPC build does;
 //   - a new Anvil opens on HYPNOTIK, and it and every owner's patch from the MPC save exactly the bytes the MPC saved;
 //   - every preset sets every control, whatever was loaded before it;
 //   - the keys the MPC build retired (its tests/retired_presets.h) load nothing and leave the values alone;
@@ -42,6 +42,7 @@ const std::pair<const char*, const char*> expectedPresets[] = {
     { "Tidal Morph", "tidal-morph" }, { "Glass Bells", "glass-bells" }, { "Metal Hats", "metal-hats" },
     { "DIGITS", "digits" },         { "Gel", "gel" },                 { "Snapperz", "snapperz" },
     { "Woodblock", "woodblock" },
+    { "Zinc Hats Alt", "zinc-hats" },
 };
 
 // The owner's patches as Anvil saved them on the MPC (the MPC build's tests/host.cpp holds its presets to the same

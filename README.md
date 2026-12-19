@@ -1,5 +1,7 @@
 # hdslave Anvil
 
+**Current release 0.11.9**. Zinc Hats Alt adds a darker FM closed hat.
+
 > **Work in progress.**
 
 **An 8-step analog-style percussion synthesizer (DFAM / Edge panel & flow) as a CLAP plug-in for the Akai MPC Sample.**
@@ -286,7 +288,7 @@ Negative, with 1-2 FM Amt up: the hit starts clean and the FM grows as the envel
 
 ## Presets
 
-Thirteen factory presets live in the plug-in. Melodee lists them on the PRESETS page, and so does any host with
+Fourteen factory presets live in the plug-in. Melodee lists them on the PRESETS page, and so does any host with
 CLAP preset discovery. A preset sets every control, including Clock Div and the eight steps. A new Anvil opens on
 HYPNOTIK (0.9.0), which is first in the plug-in's own list. hdslaveOS's PRESETS page sorts them by name, A to Z.
 
@@ -313,6 +315,7 @@ on the MPC and added in 0.10.0.
 | Gel | Made on the MPC with 0.9.0. The same hard-synced sweep and steps as Sync Bass, with VCO 1 about three semitones lower, a darker cutoff, and a deeper, longer filter envelope |
 | Snapperz | Made on the MPC with 0.9.0. VCO 1 sits at the bottom of its range and sweeps up at full envelope depth, modulating VCO 2 through the FM envelope alone. The filter is open, its envelope at full depth. The steps sit on VCO 2 alone, and the velocities are uneven |
 | Woodblock | Made on the MPC with 0.9.0. VCO 1 is high, about 545 Hz, and modulates VCO 2 at about 80 Hz. The FM is at full depth on the strike, and the VCO EG is at its shortest. The steps sit on VCO 2 alone. Steps 2–8, and the velocities, match Snapperz |
+| Zinc Hats Alt | A separate, darker version of Metal Hats with the same sixteenths and accents. Select Metal Hats to return to the original tone. A triangle on VCO 1 modulates the square on VCO 2. A brief low-pass sweep lets the noise through at the strike, then leaves a ring near 1.8 kHz. |
 
 These are the patches the demo renders play. The tests load each preset and check that it matches the demo's values
 and samples. Levels for the 0.8.0 presets were set by measurement: BS.1770 loudness of the 8-second demos sits around
@@ -326,7 +329,7 @@ A preset key is never handed to another preset. HYPNOTIK went in at the top, and
 The eleven presets removed in 0.9.0, and the six removed in 0.10.0, are refused by key from then on. A host is told
 there is no such preset. The fingerprint still plays them from the tests' own copy (`tests/retired_presets.h`).
 
-The desktop build (`mac-clap/`) has the same thirteen from its 0.6.0, and opens on HYPNOTIK too. Its `presets.h` is
+The desktop build (`mac-clap/`) has the same fourteen, and opens on HYPNOTIK too. Its `presets.h` is
 this one, byte for byte, and its `preset_test` fails if they drift apart.
 
 ## The screen
@@ -504,7 +507,7 @@ peak, to the bit; a first block that already plays (at the song's top, mid-step,
 that waited a stopped block, to the bit, and Run switched on on a step's frame playing it once; VCO pitch, step pitch on each Seq Pitch
 Mod setting; the new FM control both ways; and finite, bounded output at 60 random and extreme settings.
 
-`tests/fingerprint.cpp` then renders 84 fixed scenarios (each preset, the seventeen 0.9.0 and 0.10.0 took out among them, a new Anvil as a host opens it, the bench's patches, 24 random patches with the
+`tests/fingerprint.cpp` then renders 85 fixed scenarios (each preset, the seventeen 0.9.0 and 0.10.0 took out among them, a new Anvil as a host opens it, the bench's patches, 24 random patches with the
 buttons, MIDI and knobs moving, other block sizes and rates, stop and jumps, Length and Swing, each Direction with
 Chance and Ratchet, the patch routings, notes playing steps, a loop wrapping inside a block in whole blocks and in
 parts, the pads playing steps with the transport stopped and playing, keys with Run off) and hashes every output
