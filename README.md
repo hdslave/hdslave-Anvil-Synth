@@ -1,5 +1,7 @@
 # hdslave Anvil
 
+**Downloads** · [SP-16 0.11.9](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.9/Anvil-0.11.9-SP-16.zip) · [MPC Sample 0.11.9](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.9/hdslave-Anvil-MPC-Sample-v0.11.9.zip)
+
 **Current release 0.11.9**. Zinc Hats Alt adds a darker FM closed hat.
 
 > **Work in progress.**
