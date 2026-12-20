@@ -1,8 +1,10 @@
 # hdslave Anvil
 
-**Downloads** · [SP-16 0.11.9](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.9/Anvil-0.11.9-SP-16.zip) · [MPC Sample 0.11.9](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.9/hdslave-Anvil-MPC-Sample-v0.11.9.zip)
+**Downloads** · [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.10/Anvil-0.11.10-SP-16.zip) · [MPC Sample 0.11.9](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.9/hdslave-Anvil-MPC-Sample-v0.11.9.zip)
 
-**Current release 0.11.9**. Zinc Hats Alt adds a darker FM closed hat.
+**SP-16 0.11.10** adds touch-and-drag editing for step pitch and velocity, clearer STEP and PATCH guides, and up to 12 dB of Output Boost with soft limiting.
+
+**MPC Sample 0.11.9** adds Zinc Hats Alt, a darker FM closed hat.
 
 > **Work in progress.**
 
@@ -154,7 +156,7 @@ are counts in an emulator, not times on a unit; 0.11.8 has not been run on the S
 
 ## SP-16 on DriftOS
 
-The SP-16 source build is **0.11.10**. The download at the top is the previous release. To use a packaged build with [DriftOS](https://github.com/hdslave/DriftOS), unzip it at the root of the USB stick so that Anvil sits at `Plugins/Anvil.clap`. On a track, select TRACK TYPE → PLUGIN → SELECT PLUGIN → **hdslave Anvil** → OPEN UI.
+To install [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/sp16-v0.11.10) on [DriftOS](https://github.com/hdslave/DriftOS), unzip the SP-16 download at the root of the USB stick so that Anvil sits at `Plugins/Anvil.clap`. On a track, select TRACK TYPE → PLUGIN → SELECT PLUGIN → **hdslave Anvil** → OPEN UI.
 
 On **STEPS**, tap a step to select it without changing its sound. Drag the pitch or velocity bar or its number up or right to increase it, down or left to decrease it. The drag stays with the step and parameter you touched. Violet marks the selected step and lime marks the playing step. **STEP** points to pitch and velocity on knobs 1 and 2. **PATCH** spans knobs 3–6 for cutoff, resonance, filter decay and amp decay, with downward tips only at 3 and 6.
 
