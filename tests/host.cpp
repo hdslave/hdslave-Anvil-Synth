@@ -376,7 +376,14 @@ void testParameters()
 {
     Instance a;
     const uint32_t count = a.params->count (a.plugin);
-    CHECK (count == 54);
+#ifdef ANVIL_SP16
+    CHECK (count == 55 && a.id ("Output Boost") == 54);
+    CHECK (a.valueOf ("Output Boost", "+6.0 dB") == 6.0);
+    CHECK (a.valueOf ("Output Boost", "30 dB") == 12.0);
+    CHECK (a.valueOf ("Output Boost", "-3 dB") == 0.0);
+#else
+    CHECK (count == 54 && a.ids.count ("Output Boost") == 0);
+#endif
     std::map<clap_id, int> seen;
     for (uint32_t i = 0; i < count; ++i)
     {
@@ -2340,6 +2347,45 @@ bool near (double hz, double want) { return std::fabs (hz - want) <= std::max (4
 float loudest (const std::vector<float>& x) { float m = 0.0f; for (float v : x) m = std::max (m, std::fabs (v)); return m; }
 } // namespace
 
+#ifdef ANVIL_SP16
+void testOutputBoost()
+{
+    Instance a;
+    CHECK (a.value ("Output Boost") == 0.0);
+    const auto clean = saveState (a);
+    a.setup ({{"Output Boost", 7.5}});
+    const auto saved = saveState (a);
+    CHECK (saved.size () == clean.size () + 8);
+    CHECK (loadState (a, clean) && a.value ("Output Boost") == 0.0);
+    CHECK (loadState (a, saved) && a.value ("Output Boost") == 7.5);
+    CHECK (a.loadPreset ("hypnotik") && a.value ("Output Boost") == 0.0);
+
+    // A quiet hit gets the requested gain. A loud one bends into the original soft ceiling.
+    auto peak = [] (double level, double db) {
+        Instance hit;
+        hit.setup (padPatch (hit, {{"Volume", level}, {"Output Boost", db}}));
+        return loudest (run (hit, 8192, false, {{128, noteOn (36, 1.0)}}, 64));
+    };
+    const float quiet = peak (0.1, 0.0);
+    CHECK (quiet > 0.f && std::abs (peak (0.1, 6.0) / quiet - 1.99526f) < 0.002f);
+    CHECK (std::abs (peak (0.1, 12.0) / quiet - 3.98107f) < 0.005f);
+    CHECK (peak (0.0, 12.0) == 0.f);
+    const float hot = peak (1.0, 12.0);
+    CHECK (hot > 0.95f && hot <= 0.980001f);
+    const Timeline sweep {{0, noteOn (36, 1.0)}, {513, value ("Output Boost", 12.0)}, {3521, value ("Output Boost", 0.0)}};
+    std::vector<float> reference;
+    for (uint32_t block : {64u, 1u, 37u, 128u, 4096u})
+    {
+        Instance voice;
+        voice.setup (padPatch (voice));
+        const auto output = run (voice, 8192, false, sweep, block);
+        CHECK (loudest (output) <= 0.980001f);
+        if (reference.empty ()) reference = output;
+        else CHECK (output == reference);
+    }
+}
+#endif
+
 void testPads()
 {
     // The choice's names: Notes is Pitch (the default) or Steps; its old name Trigger still reads as Pitch.
@@ -3111,6 +3157,13 @@ void testSixteenScreen (const std::string& folder)
     };
     shot ("steps");
     const auto opening = pixels;
+    // The guides descend only at the outer two encoders of STEP and PATCH.
+    for (int k = 0; k < 6; ++k)
+    {
+        const int x = k * 130 + 65;
+        const auto base = opening.back ();
+        CHECK ((opening[284 * surf.stride + x] != base) == (k != 3 && k != 4));
+    }
     surf.now_ms += 40;
     CHECK (ext->render (a.plugin, &surf, false));
     bool rightMoves = false, bottomMoves = false, bodyMoves = false;
@@ -3167,7 +3220,11 @@ void testSixteenScreen (const std::string& folder)
     CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 522, 40)); // MIX
     bank ();
     CHECK (std::strcmp (tab, "ANVIL - MIX") == 0 && ids[0] == a.id ("VCO 1 Level") && ids[3] == a.id ("Noise Color"));
+#ifdef ANVIL_SP16
+    CHECK (ids[4] == a.id ("Output Boost") && ids[5] == CLAP_INVALID_ID);
+#else
     CHECK (ids[4] == CLAP_INVALID_ID && ids[5] == CLAP_INVALID_ID);
+#endif
     shot ("mix");
 
     CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 594, 40)); // VCF
@@ -3192,18 +3249,25 @@ void testSixteenScreen (const std::string& folder)
     CHECK (! ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 276));
     CHECK (! ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 280, 276));
     const int before = processRequests;
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 120)); // step 1 pitch, above the centre line
-    double pitched = 0;
-    CHECK (a.params->get_value (a.plugin, a.id ("Pitch 1"), &pitched) && pitched > 0.4);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 111, 159)); // Pitch lane centre.
-    CHECK (a.params->get_value (a.plugin, a.id ("Pitch 1"), &pitched) && pitched == 0.0);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 111, 159));
-    double velocity = 0;
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 221));
-    CHECK (a.params->get_value (a.plugin, a.id ("Velocity 1"), &velocity) && velocity == 1.0);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 111, 254));
-    CHECK (a.params->get_value (a.plugin, a.id ("Velocity 1"), &velocity) && velocity == 0.0);
-    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 111, 254));
+    // A tap selects without editing. A small drift on the digits cannot peg the parameter.
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 198, 120));
+    bank ();
+    CHECK (ids[0] == a.id ("Pitch 2") && a.value ("Pitch 2") == 0.0);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 111, 199));
+    CHECK (a.value ("Pitch 1") == 0.0);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 114, 191));
+    CHECK (a.value ("Pitch 1") == 0.0);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 111, 153));
+    CHECK (std::fabs (a.value ("Pitch 1") - 0.2) < 1e-6);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 198, 199)); // axis and step stay locked
+    CHECK (a.value ("Pitch 1") == 0.0 && a.value ("Pitch 2") == 0.0);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 198, 262));
+    const double velocity = a.value ("Velocity 2");
+    CHECK (velocity > 0.59 && velocity < 0.61);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 108, 262));
+    CHECK (std::fabs (a.value ("Velocity 2") - (velocity - 0.5)) < 1e-6);
+    CHECK (ext->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 198, 262));
+    CHECK (a.value ("Velocity 2") == velocity && a.value ("Velocity 1") == 1.0);
     CHECK (ext->selector_push (a.plugin));
     CHECK (processRequests > before);
 
@@ -3241,16 +3305,22 @@ void testSixteenParameterDrags ()
     };
     uint32_t ids[6];
     char title[SIXTEEN_SCREEN_V1_TAB_NAME_SIZE];
-    // The 6/5/3-column banks, the 3x2 filter/amplifier and the 2x2 mixer each have different cell widths.
+    // The mixer has a shorter second row on the unit. Test every card centre.
     struct Page { int tabX, count, columns, y; };
-    const Page pages[] = {{450, 6, 6, 139}, {450, 5, 5, 239}, {522, 4, 2, 145},
+    const Page pages[] = {{450, 6, 6, 139}, {450, 5, 5, 239},
+#ifdef ANVIL_SP16
+                          {522, 5, 3, 145},
+#else
+                          {522, 4, 2, 145},
+#endif
                           {594, 6, 3, 145}, {666, 6, 3, 145}, {738, 6, 6, 139}, {738, 3, 3, 239}};
     for (const auto& page : pages)
     {
         CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, page.tabX, 45));
         for (int i = 0; i < page.count; ++i)
         {
-            const int x = 14 + (2 * (i % page.columns) + 1) * 536 / (2 * page.columns);
+            const int across = i < page.columns ? page.columns : page.count - page.columns;
+            const int x = 14 + (2 * (i % page.columns) + 1) * 536 / (2 * across);
             const int y = page.y + (i / page.columns) * 83;
             CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, x, y));
             CHECK (ext->knobs (a.plugin, ids, title));
@@ -3329,6 +3399,9 @@ void testSixteenScreenV2AndRemoteControls ()
         }
     }
     const char* bankNames[7] = { "VCO 1/2", "VCO 2/2", "MIX", "VCF", "VCA", "SEQ 1/2", "SEQ 2/2" };
+#ifdef ANVIL_SP16
+    CHECK (remote->get (a.plugin, 10, &page) && page.param_ids[4] == a.id ("Output Boost"));
+#endif
     for (uint32_t b = 0; b < 7; ++b)
     {
         CHECK (remote->get (a.plugin, 8 + b, &page));
@@ -3440,6 +3513,30 @@ void testSixteenScreenV2AndRemoteControls ()
         CHECK (dragOut.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && dragOut.stream[2].id == cutoff);
     }
 
+    // The selected step's detail cards share the grid's drag behavior without switching encoder banks.
+    for (int x : {594, 666, 738})
+    {
+        CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, x, 45));
+        const auto pageBefore = suggestedPages.back ();
+        for (int k = 0; k < 2; ++k)
+        {
+            const char* name = k == 0 ? "Pitch 2" : "Velocity 2";
+            const int cx = k == 0 ? 609 : 709;
+            const double initial = a.value (name);
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, cx, 250));
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, cx, 244));
+            CHECK (a.value (name) == initial);
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, cx, 230));
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_UP, cx, 230));
+            CHECK (a.value (name) > initial && suggestedPages.back () == pageBefore);
+            OutEvents reports;
+            a.params->flush (a.plugin, &emptyIn.in, &reports.out);
+            CHECK (reports.stream.size () == 3 && reports.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN &&
+                   reports.stream[1].type == CLAP_EVENT_PARAM_VALUE && reports.stream[1].id == a.id (name) &&
+                   reports.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END);
+        }
+    }
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 594, 45));
     // Closing the screen mid-drag emits GESTURE_END and unregisters the timer.
     CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 60, 150));
     CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, 60, 130));
@@ -3516,13 +3613,17 @@ void testSixteenSaveMarks()
         CHECK (touch (SIXTEEN_TOUCH_UP, 60, 118));
         CHECK (stateMarks == start + 1);
 
-        // A tap on step 2's pitch lane sets the step: one mark. A drag down step 1's: one, at its release.
+        // Selecting and tapping a readout save nothing. A drag saves once on release.
         tap (378, 40);
         const double pitch2 = a.value ("Pitch 2");
         tap (198, 120);
-        CHECK (a.value ("Pitch 2") != pitch2);
+        tap (198, 199);
+        CHECK (a.value ("Pitch 2") == pitch2 && stateMarks == start + 1);
+        CHECK (touch (SIXTEEN_TOUCH_DOWN, 198, 159));
+        CHECK (touch (SIXTEEN_TOUCH_UP, 244, 159)); // a quick stroke without an intermediate move
+        CHECK (a.value ("Pitch 2") > pitch2);
         CHECK (stateMarks == start + 2);
-        CHECK (touch (SIXTEEN_TOUCH_DOWN, 111, 120));
+        CHECK (touch (SIXTEEN_TOUCH_DOWN, 111, 140));
         CHECK (touch (SIXTEEN_TOUCH_MOVE, 111, 160));
         CHECK (touch (SIXTEEN_TOUCH_MOVE, 111, 200));
         CHECK (stateMarks == start + 2);
@@ -3843,6 +3944,9 @@ int main (int argc, char** argv)
     testSixteenParameterDrags ();
     testSixteenScreenV2AndRemoteControls ();
     testSixteenSaveMarks();
+#ifdef ANVIL_SP16
+    testOutputBoost();
+#endif
     testPads();
     testDrumMap (argv[1]);
     testChokes();

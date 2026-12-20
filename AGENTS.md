@@ -19,11 +19,13 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
 - `tools/bench.sh` counts the instructions of a 128-frame block with callgrind. A block's budget is about 4.8 M cycles on one of the MPC's Cortex-A55 cores; Anvil's busiest block takes about 82k instructions of it (README, "Cost").
 - `./build.sh sanitize` runs the tests and the fingerprint's scenarios under AddressSanitizer and UBSan.
 - Check the build's own exit code: `./build.sh | grep …` hides a failure.
+- For SP-16, use `DOCKER_CONTEXT=colima ANVIL_IMAGE=sp16-toolchain:gcc11-egl ./build.sh -j2 sp16-test`. The SP-16 build defines `ANVIL_SP16` for the plug-in and its host tests.
 
 ## Rules
 
 - **Fixed for saved projects.** Parameter ids, preset keys and choice orders never change once released, because saved projects and presets refer to them.
   - Add new ones at the end.
+  - ID 54 is reserved for SP-16 Output Boost. Keep it free in other editions. At 0 dB, SP-16 writes the original 54-entry state.
   - Ranges stay as they are too: the host stores bindings normalized to the range.
 - **The sound is held to the bit** by `tests/fingerprint.txt`.
   - A refactor or speed-up must leave every hash unchanged. With `-ffp-contract=fast`, even reshaping a loop can change the last bit, so check after every edit.

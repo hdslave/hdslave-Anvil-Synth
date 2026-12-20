@@ -10,7 +10,11 @@
 #include <strings.h>
 
 #ifndef ANVIL_VERSION
+#ifdef ANVIL_SP16
+#define ANVIL_VERSION "0.11.10"
+#else
 #define ANVIL_VERSION "0.11.9"
+#endif
 #endif
 
 namespace anvil
@@ -28,13 +32,16 @@ enum : uint32_t
     length, swing, // 0.3.0
     noteMode, direction, chance, ratchet, velCutoff, pitchCutoff, vcfEgVco2, // 0.4.0
     quantize, // 0.5.0
+#ifdef ANVIL_SP16
+    outputBoost, // id 54 reserved for SP-16 Output Boost across all editions
+#endif
     count
 };
 }
 
 enum class Kind : uint8_t { continuous, integer, choice, button };
 // How a value reads: what the knob does, for its text.
-enum class Unit : uint8_t { vcoHz, cutoffHz, decay, percent, bipolar, octaves, resonance, gain, semitones, plainInt, choice, button };
+enum class Unit : uint8_t { vcoHz, cutoffHz, decay, percent, bipolar, octaves, resonance, gain, semitones, plainInt, choice, button, decibels };
 
 struct Param
 {
@@ -220,6 +227,9 @@ inline constexpr Param paramTable[] = {
     CONT (velocity6, "Velocity 6", "Sequencer/Velocity", 0.0f, 1.0f, 0.6f, percent),
     CONT (velocity7, "Velocity 7", "Sequencer/Velocity", 0.0f, 1.0f, 0.8f, percent),
     CONT (velocity8, "Velocity 8", "Sequencer/Velocity", 0.0f, 1.0f, 0.6f, percent),
+#ifdef ANVIL_SP16
+    CONT (outputBoost, "Output Boost", "Output", 0.0f, 12.0f, 0.0f, decibels),
+#endif
 };
 #undef CONT
 #undef INT
@@ -271,6 +281,7 @@ inline void formatParam (const Param& p, float v, char* text, uint32_t size, con
         case Unit::percent:
         case Unit::resonance:
         case Unit::gain: std::snprintf (text, size, "%.0f %%", v * 100.0f); break;
+        case Unit::decibels: std::snprintf (text, size, "%+.1f dB", v); break;
         case Unit::bipolar: std::snprintf (text, size, "%+.0f %%", v * 100.0f); break;
         case Unit::octaves: std::snprintf (text, size, "%+.2f oct", v); break;
         case Unit::semitones:

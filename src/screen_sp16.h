@@ -47,14 +47,20 @@ public:
     // Ends any in-progress touch drag (SPEC 9.7: no TOUCH_UP arrives after on_close). Returns its parameter id or noParam.
     uint32_t close ()
     {
-        const uint32_t ended = drag != Drag::None ? dragId : hdui::noParam;
+        const uint32_t ended = draggingParam ();
         drag = Drag::None;
         dragId = hdui::noParam;
         painted = false;
         return ended;
     }
 
-    uint32_t draggingParam () const { return drag != Drag::None ? dragId : hdui::noParam; }
+    uint32_t draggingParam () const
+    {
+        // Merely selecting a step must not open an automation gesture.
+        if (drag == Drag::None || (drag == Drag::Step && dragAxis == Axis::Pending))
+            return hdui::noParam;
+        return dragId;
+    }
 
     uint32_t currentPageId () const
     {
@@ -178,21 +184,13 @@ public:
 
     bool touch (int phase, int x, int y, hdui::Edits& out)
     {
-        if (phase == SIXTEEN_TOUCH_UP)
+        if (phase == SIXTEEN_TOUCH_UP || phase == SIXTEEN_TOUCH_MOVE)
         {
             if (drag == Drag::None)
                 return false;
-            if (drag == Drag::Parameter)
-                moveParameter (x, y, out);
-            drag = Drag::None;
-            return true;
-        }
-        if (phase == SIXTEEN_TOUCH_MOVE && drag != Drag::None)
-        {
-            if (drag == Drag::Parameter)
-                moveParameter (x, y, out);
-            else
-                writeStep (y, out);
+            moveParameter (x, y, out);
+            if (phase == SIXTEEN_TOUCH_UP)
+                drag = Drag::None;
             return true;
         }
         if (phase != SIXTEEN_TOUCH_DOWN)
@@ -222,20 +220,24 @@ public:
             if (i >= 0 && i < 8)
             {
                 picked = i;
-                if (y < 214)
-                    drag = Drag::Pitch;
-                else if (y >= 220)
-                    drag = Drag::Vel;
-                else
-                    return true;
-                dragId = (drag == Drag::Pitch ? ParamId::pitch1 : ParamId::velocity1) + i;
-                writeStep (y, out);
+                // The number is a selection handle. The bar and its value share a relative drag.
+                if (y >= 132 && y < 212)
+                    beginDrag (Drag::Step, ParamId::pitch1 + i, x, y);
+                else if (y > 212)
+                    beginDrag (Drag::Step, ParamId::velocity1 + i, x, y);
                 return true;
             }
         }
 
         if (tab != Steps && touchBank (x, y))
             return true;
+        if (hasStepDetail ())
+            for (int k = 0; k < 2; ++k)
+                if (detailRect (k).contains (x, y))
+                {
+                    beginDrag (Drag::Step, (k == 0 ? ParamId::pitch1 : ParamId::velocity1) + picked, x, y);
+                    return true;
+                }
 
         if (tab != Steps && x >= 572 && x < 764 && y >= 104 && y < 170)
         {
@@ -293,7 +295,7 @@ public:
         const bool drawHeader = full || tab != shownTab || picked != shownPicked || bankVco != shownVco
                                 || bankSeq != shownSeq || step != shownStep || running != shownRunning
                                 || lenNow != shownLength || runParamNow != shownRunParam;
-        const uint32_t held = drag == Drag::Parameter ? dragId : hdui::noParam;
+        const uint32_t held = draggingParam ();
         const bool drawPage = full || held != shownHeld || moved || step != shownStep || running != shownRunning
                               || tab != shownTab || bankVco != shownVco || bankSeq != shownSeq
                               || picked != shownPicked || flashWas > 0;
@@ -353,7 +355,7 @@ public:
 
 private:
     enum Tab { Steps = 0, Vco, Mix, Vcf, Vca, Seq, TabCount };
-    enum class Drag { None, Pitch, Vel, Parameter };
+    enum class Drag { None, Step, Parameter };
     enum class Axis { Pending, Horizontal, Vertical };
     inline static constexpr const char* tabNames[] = { "STEPS", "VCO", "MIX", "VCF", "VCA", "SEQ" };
 
@@ -539,7 +541,7 @@ private:
     Drag drag = Drag::None;
     uint32_t dragId = hdui::noParam, shownHeld = hdui::noParam;
     Axis dragAxis = Axis::Pending;
-    int dragX = 0, dragY = 0;
+    int dragX = 0, dragY = 0, dragUsed = 0;
     int flashBtn = 0, flashFrames = 0;
     uint32_t motionStart = 0;
     bool mastReady = false; // mastArt holds a whole frame, lettering included
@@ -578,7 +580,11 @@ private:
         {}, // Steps has a pitch/velocity pair for the selected lane.
         {{"Oscillators", {ParamId::vco1Freq, ParamId::vco1EgAmt, ParamId::vco1Wave, ParamId::vco2Freq, ParamId::vco2EgAmt, ParamId::vco2Wave}},
          {"Modulation & sync", {ParamId::vcoDecay, ParamId::fmAmt, ParamId::egFmAmt, ParamId::seqPitchMod, ParamId::hardSync, hdui::noParam}}},
+#ifdef ANVIL_SP16
+        {{"Mixer & output", {ParamId::vco1Level, ParamId::noiseLevel, ParamId::vco2Level, ParamId::noiseColor, ParamId::outputBoost, hdui::noParam}}},
+#else
         {{"Source mixer", {ParamId::vco1Level, ParamId::noiseLevel, ParamId::vco2Level, ParamId::noiseColor, hdui::noParam, hdui::noParam}}},
+#endif
         {{"Ladder filter", {ParamId::cutoff, ParamId::resonance, ParamId::vcfMode, ParamId::vcfDecay, ParamId::vcfEgAmt, ParamId::noiseVcfMod}}},
         {{"Amplifier & patch", {ParamId::vcaEg, ParamId::vcaDecay, ParamId::volume, ParamId::velCutoff, ParamId::pitchCutoff, ParamId::vcfEgVco2}}},
         {{"Clock & groove", {ParamId::clockDiv, ParamId::length, ParamId::swing, ParamId::direction, ParamId::chance, ParamId::ratchet}},
@@ -592,6 +598,8 @@ private:
         int x, y, w, h;
         bool contains (int px, int py) const { return px >= x && px < x + w && py >= y && py < y + h; }
     };
+    bool hasStepDetail () const { return tab == Vcf || tab == Vca || tab == Seq; }
+    static constexpr Rect detailRect (int k) { return {570 + k * 100, 214, 96, 59}; }
     struct BankLayout
     {
         Rect area;
@@ -604,7 +612,8 @@ private:
             const int columns = compact ? count : (count + 1) / 2;
             const int col = i % columns, rows = compact ? 1 : 2;
             const int inner = area.w - 12 + gap;
-            const int left = col * inner / columns, right = (col + 1) * inner / columns - gap;
+            const int across = i < columns ? columns : count - columns;
+            const int left = col * inner / across, right = (col + 1) * inner / across - gap;
             const int h = (area.h - 32 - (rows - 1) * gap) / rows;
             return {area.x + 6 + left, area.y + 27 + (i / columns) * (h + gap), right - left, h};
         }
@@ -628,11 +637,7 @@ private:
             for (int i = 0; i < layout.count; ++i)
             {
                 if (! layout.card (i).contains (x, y)) continue;
-                drag = Drag::Parameter;
-                dragId = banks[tab][which].ids[i];
-                dragAxis = Axis::Pending;
-                dragX = x;
-                dragY = y;
+                beginDrag (Drag::Parameter, banks[tab][which].ids[i], x, y);
                 return true;
             }
             return switched;
@@ -640,36 +645,44 @@ private:
         return false;
     }
 
+    void beginDrag (Drag kind, uint32_t id, int x, int y)
+    {
+        drag = kind;
+        dragId = id;
+        dragAxis = Axis::Pending;
+        dragX = x;
+        dragY = y;
+        dragUsed = 0;
+    }
+
     void moveParameter (int x, int y, hdui::Edits& out)
     {
         x = std::clamp (x, 0, width - 1);
         y = std::clamp (y, 0, height - 1);
         const int dx = x - dragX, up = dragY - y;
+        const bool lane = drag == Drag::Step;
+        constexpr int slop = 10;
         if (dragAxis == Axis::Pending)
         {
-            if (std::max (std::abs (dx), std::abs (up)) < 4) return;
+            if (std::max (std::abs (dx), std::abs (up)) < (lane ? slop + 1 : 4)) return;
             dragAxis = std::abs (dx) > std::abs (up) ? Axis::Horizontal : Axis::Vertical;
         }
-        const int travel = dragAxis == Axis::Horizontal ? dx : up;
+        // Keep the dead zone centred on touch-down, including when dragging back to the start.
+        const int offset = dragAxis == Axis::Horizontal ? dx : up;
+        const int travel = offset - (lane ? std::clamp (offset, -slop, slop) : 0) - dragUsed;
         const auto& p = paramTable[paramIndex (dragId)];
         const float current = value (dragId);
         // Retain sub-detent travel for stepped controls. Read the current value on each move
         // so a hardware turn during this gesture is included in the next adjustment.
         constexpr int pixelsPerDetent = 12;
         const bool stepped = p.kind != Kind::continuous;
-        const float delta = stepped ? (float) (travel / pixelsPerDetent) : travel * (p.max - p.min) / 128.f;
+        // Step pitch covers ten octaves, so give a semitone three pixels. Velocity spans 160.
+        const float span = lane ? (p.unit == Unit::semitones ? 360.f : 160.f) : 128.f;
+        const float delta = stepped ? (float) (travel / pixelsPerDetent) : travel * (p.max - p.min) / span;
         const float next = clampParam (p, current + delta);
         const bool atLimit = (travel < 0 && next == p.min) || (travel > 0 && next == p.max);
-        const int used = stepped && ! atLimit ? (travel / pixelsPerDetent) * pixelsPerDetent : travel;
-        if (dragAxis == Axis::Horizontal) dragX += used;
-        else dragY -= used;
+        dragUsed += stepped && ! atLimit ? (travel / pixelsPerDetent) * pixelsPerDetent : travel;
         if (next != current) out.set (dragId, next);
-    }
-    static float pitchFromY (int y) { return std::clamp ((pitchZero - (float) y) / pitchTravel, -1.f, 1.f); }
-    static float velFromY (int y) { return std::clamp ((velocityBottom - (float) y) / velocityTravel, 0.f, 1.f); }
-    void writeStep (int y, hdui::Edits& out) const
-    {
-        out.set (dragId, drag == Drag::Pitch ? pitchFromY (y) : velFromY (y));
     }
     bool hitButton (int x, int y, hdui::Edits& out)
     {
@@ -959,7 +972,7 @@ private:
     {
         using namespace sp16;
         constexpr int x = 564, y = 82, w = 208;
-        const bool detailed = tab != Vco && tab != Mix;
+        const bool detailed = hasStepDetail ();
         c.rounded (x, y, w, detailed ? 197 : 96, 7, panel);
         c.text (x + 9, y + 8, "Sequence", white, Control);
         char clock[24];
@@ -989,10 +1002,16 @@ private:
             textOf (ParamId::pitch1 + picked, pitch, sizeof pitch);
             textOf (ParamId::velocity1 + picked, vel, sizeof vel);
             c.text (x + 10, y + 112, selected, white, Control);
-            c.text (x + 10, y + 142, "Pitch", muted);
-            c.text (x + 112, y + 142, "Velocity", muted);
-            c.text (x + 10, y + 161, pitch, lilac, Value);
-            c.text (x + 112, y + 161, vel, white, Value);
+            for (int k = 0; k < 2; ++k)
+            {
+                const auto r = detailRect (k);
+                const uint32_t id = (k == 0 ? ParamId::pitch1 : ParamId::velocity1) + picked;
+                c.rounded (r.x, r.y, r.w, r.h, 5, draggingParam () == id ? sp16::selection : tile);
+                c.text (r.x + 7, r.y + 8, k == 0 ? "Pitch" : "Velocity", secondary);
+                const char* readout = k == 0 ? pitch : vel;
+                const auto size = Canvas::measure (readout, Value) <= r.w - 14 ? Value : Control;
+                c.text (r.x + 7, r.y + 29, readout, k == 0 ? lilac : white, size);
+            }
         }
     }
 
@@ -1057,13 +1076,18 @@ private:
         auto group = [&](int first, int end, const char* label, Ink accent) {
             constexpr int column = width / SIXTEEN_SCREEN_V1_KNOB_COUNT;
             constexpr int y = stepGridBottom + 2;
-            const int left = first * column + 7, right = end * column - 8;
-            c.box (left, y + 2, 3, 5, accent);
-            c.text (left + 8, y, label, secondary);
-            const int line = left + 8 + Canvas::measure (label, Label) + 6;
-            c.box (line, y + 4, right - line, 1, rule);
+            const int left = first * column + column / 2, right = end * column - column / 2;
+            const int gap = (right - left - Canvas::measure (label, Label)) / 2 - 6;
+            c.center (left, y, right - left, label, accent);
+            // Only the outer encoders of each group get a downward end.
+            for (int side : {1, -1})
+            {
+                const int tip = side == 1 ? left : right;
+                c.box (side == 1 ? tip + 5 : tip - gap, y + 4, gap - 4, 1, accent);
+                c.line (tip + side * 5, y + 4, tip, height - 1, 1.15f, accent);
+            }
         };
-        group (0, 2, "SEQ", lilac);
+        group (0, 2, "STEP", lilac);
         group (2, SIXTEEN_SCREEN_V1_KNOB_COUNT, "PATCH", lime);
     }
 

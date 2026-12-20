@@ -14,12 +14,12 @@ The full list of synths and drum machines is [hdslave Synths & Drum Machines](ht
   <tr>
     <th width="25%">MPC Sample</th>
     <th width="48%">macOS and Windows · CLAP</th>
-    <th width="27%">SP-16 · freesp16</th>
+    <th width="27%">SP-16 · DriftOS</th>
   </tr>
   <tr>
     <td align="center"><a href="docs/anvil-screen.webp"><img src="docs/mpc-loop.webp" alt="Anvil custom screen running in hdslaveOS"></a></td>
     <td align="center"><a href="mac-clap/assets/desktop-preview.webp"><img src="mac-clap/assets/desktop-preview.webp" alt="Eight-step percussion sequence running in Anvil"></a></td>
-    <td align="center"><a href="docs/sp16/steps.webp"><img src="docs/sp16-loop.webp" alt="Anvil pitch and velocity steps on the SP-16"></a></td>
+    <td align="center"><a href="docs/sp16/steps.png"><img src="docs/sp16-loop.webp" alt="Anvil pitch and velocity steps on the SP-16"></a></td>
   </tr>
 </table>
 
@@ -150,13 +150,21 @@ other steps. The SP-16 picture at the top is now one whole 12.8-second masthead 
 (the earlier one was 28 frames from the middle of the cycle, played at 50 ms, so it jumped where it looped). These
 are counts in an emulator, not times on a unit; 0.11.8 has not been run on the SP-16.
 
-## freesp16
+<a id="freesp16"></a>
 
-A 32-bit ARM build for [freesp16](https://freesp16.github.io/) and [hdslaveOS-16](https://github.com/hdslave/hdslaveOS-16) on the SP-16. The host keeps its own screen chrome and its six encoders. Anvil draws the 780×285 body between them through `org.sixteen.screen/2` (with dirty rectangles, `request_redraw` and optional `clap.timer-support`) and exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page`, keeping `org.sixteen.screen/1` beside it for v1 hosts. STEPS, VCO, MIX, VCF, VCA and SEQ are on screen. VCO and SEQ each have a second bank: tap the tab again.
+## SP-16 on DriftOS
 
-The download is `hdslave-Anvil-freesp16-0.11.5.zip` in [release 0.11.5](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/v0.11.5). Unzip it at the root of the USB stick the app starts from. `Anvil.clap` then sits in `Plugins/`, the plug-in folder every app on the stick shares (builds made before 2026-11-28 read `freesp16-data/freesp16/Plugins/` instead). On a track: TRACK TYPE, PLUGIN, SELECT PLUGIN, **hdslave Anvil**, OPEN UI.
+The SP-16 source build is **0.11.10**. The download at the top is the previous release. To use a packaged build with [DriftOS](https://github.com/hdslave/DriftOS), unzip it at the root of the USB stick so that Anvil sits at `Plugins/Anvil.clap`. On a track, select TRACK TYPE → PLUGIN → SELECT PLUGIN → **hdslave Anvil** → OPEN UI.
 
-The object is ARMv7-A, softfp, glibc 2.13, and it needs only `libm` and `libc`. The host tests pass on it under qemu-arm (0.11.4: `make sp16-test`), `sp16plugins-check --unit` passes (0 failed, 1 warning for the legacy `Trigger` and `Advance` momentary parameters), and the MPC build's fingerprint did not move. 0.6.4 was loaded on a unit on 2026-11-23 and it worked; 0.11.4 is awaiting physical SP-16 testing.
+On **STEPS**, tap a step to select it without changing its sound. Drag the pitch or velocity bar or its number up or right to increase it, down or left to decrease it. The drag stays with the step and parameter you touched. Violet marks the selected step and lime marks the playing step. **STEP** points to pitch and velocity on knobs 1 and 2. **PATCH** spans knobs 3–6 for cutoff, resonance, filter decay and amp decay, with downward tips only at 3 and 6.
+
+On **VCF**, **VCA** and **SEQ**, tap a step in the small sequence display, then drag its Pitch or Velocity value below. The six encoders stay on the current bank. Tap VCO or SEQ again to switch banks.
+
+For a quiet patch, raise **MIX → Output Boost** with knob 5 or drag its card. The range is 0 to +12 dB. Boost follows the Volume setting and feeds Anvil’s soft limiter. Projects and saved patches retain the setting. Older states and factory presets start at 0 dB. DriftOS applies track gain afterwards, so watch the mixer meters when raising both.
+
+Anvil draws the 780×285 body through `org.sixteen.screen/2` with dirty rectangles, `request_redraw` and optional `clap.timer-support`. It exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page` and retains `org.sixteen.screen/1` for v1 hosts.
+
+The ARMv7-A softfp build targets glibc 2.13. Under Cortex-A9 emulation, 0.11.10 passed `make sp16-test` and `sp16plugins-check --unit` with one warning for the legacy momentary parameters `Trigger` and `Advance`. With Output Boost at 0 dB, all ten SP-16 audio scenarios matched 0.11.9 bit for bit. Physical SP-16 testing is still pending.
 
 The 0.11.2 source build keeps its sequencer awake through rests and scopes chokes to the matching CLAP note address.
 
@@ -168,21 +176,17 @@ To create a stick ZIP after building, use a local [sp16plugins checkout](https:/
 The ZIP contains `Plugins/Anvil.clap` and `PluginDocs/hdslave Anvil-docs/`.
 
 ```sh
-tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/hdslave-Anvil-freesp16-0.11.4.zip
+tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/Anvil-0.11.10-SP-16.zip
 ```
 
-The SP-16 editor marks the selected step in violet and the playing step in lime. On STEPS, **SEQ** marks the selected step’s pitch and velocity on knobs 1–2. **PATCH** marks cutoff, resonance, filter decay and amp decay on knobs 3–6 for the whole patch. Drag a parameter card up or right to increase its value, or down or left to decrease it. Touching a card on VCO or SEQ also selects its encoder bank. The six hardware knobs can continue the edit from the displayed values.
-
-Open a bank recording to see its controls during playback.
-
-| Bank | SP-16 panel |
-| --- | --- |
-| STEPS | [Edit step pitch and velocity](docs/sp16/steps.webp) |
-| VCO | [Oscillators](docs/sp16/vco.webp) · [FM and hard sync](docs/sp16/vco-fm.webp) |
-| MIX | [Signal levels](docs/sp16/mix.webp) |
-| VCF | [Filter controls](docs/sp16/vcf.webp) |
-| VCA | [Amplifier and patch controls](docs/sp16/vca.webp) |
-| SEQ | [Clock and groove](docs/sp16/seq.webp) · [Scale, notes and run](docs/sp16/seq-notes.webp) |
+| Bank | SP-16 panel | Playback on the earlier interface |
+| --- | --- | --- |
+| STEPS | [Edit step pitch and velocity](docs/sp16/steps.png) | [Steps](docs/sp16/steps.webp) |
+| VCO | [Oscillators](docs/sp16/vco.png) · [FM and hard sync](docs/sp16/vco-fm.png) | [Oscillators](docs/sp16/vco.webp) · [FM](docs/sp16/vco-fm.webp) |
+| MIX | [Source levels and Output Boost](docs/sp16/mix.png) | [Mixer](docs/sp16/mix.webp) |
+| VCF | [Filter controls](docs/sp16/vcf.png) | [Filter](docs/sp16/vcf.webp) |
+| VCA | [Amplifier and patch controls](docs/sp16/vca.png) | [Amplifier](docs/sp16/vca.webp) |
+| SEQ | [Clock and groove](docs/sp16/seq.png) · [Scale, notes and run](docs/sp16/seq-notes.png) | [Clock](docs/sp16/seq.webp) · [Scale](docs/sp16/seq-notes.webp) |
 
 ## Controls
 
@@ -449,7 +453,7 @@ The SP-16 object and its tests run in freesp16's toolchain image, `sp16-toolchai
 sysroot, qemu-arm):
 
 ```sh
-docker --context colima-melodee run --rm -v "$PWD:/work" -w /work sp16-toolchain:gcc11-egl make sp16-test
+DOCKER_CONTEXT=colima ANVIL_IMAGE=sp16-toolchain:gcc11-egl ./build.sh -j2 sp16-test
 ```
 
 That builds `build/Anvil-sp16.clap`, checks its glibc symbol versions and runs `tests/host.cpp` on it as a Cortex-A9,

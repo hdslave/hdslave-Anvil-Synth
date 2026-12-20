@@ -823,6 +823,12 @@ private:
         target[vcfAmt] = knob[ParamId::vcfEgAmt] * vcfEgOctaves;
         target[noiseMod] = knob[ParamId::noiseVcfMod] * noiseVcfOctaves;
         target[gain] = knob[ParamId::volume] * knob[ParamId::volume];
+#ifdef ANVIL_SP16
+        // Share Volume's smoothing and drive the existing post-decimation soft ceiling.
+        // Leave the signal path untouched at unity, including on loads of older states.
+        if (knob[ParamId::outputBoost] > 0.f)
+            target[gain] *= exp2Fast (knob[ParamId::outputBoost] / 6.020599913f);
+#endif
 
         tri1 = knob[ParamId::vco1Wave] >= 0.5f;
         tri2 = knob[ParamId::vco2Wave] >= 0.5f;

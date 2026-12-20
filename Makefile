@@ -46,11 +46,11 @@ $(OUT)/fingerprint: tests/fingerprint.cpp tests/fingerprint_scenarios.h tests/re
 # must match to the bit.
 $(OUT)/sp16-screen: tests/sp16_screen.cpp $(HEADERS) Makefile
 	@mkdir -p $(OUT)
-	$(CXX) -std=c++17 $(OPT) $(WARN) -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_screen.cpp -o $@
+	$(CXX) -std=c++17 $(OPT) $(WARN) -DANVIL_SP16 -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_screen.cpp -o $@
 
 $(OUT)/sp16-screen-reference: tests/sp16_screen.cpp $(HEADERS) Makefile
 	@mkdir -p $(OUT)
-	$(CXX) -std=c++17 $(OPT) $(WARN) -DANVIL_SP16_REFERENCE -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_screen.cpp -o $@
+	$(CXX) -std=c++17 $(OPT) $(WARN) -DANVIL_SP16 -DANVIL_SP16_REFERENCE -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc tests/sp16_screen.cpp -o $@
 
 test: $(OUT)/Anvil.clap $(OUT)/test/Anvil-loadhook.clap $(OUT)/host $(OUT)/fingerprint $(OUT)/sp16-screen $(OUT)/sp16-screen-reference
 	$(OUT)/host $(OUT)/Anvil.clap $(OUT) $(OUT)/test/Anvil-loadhook.clap
@@ -95,7 +95,7 @@ clean:
 # (arm-linux-gnueabi-g++ is not on the Mac). Output build/Anvil-sp16.clap.
 SP16_CXX ?= arm-linux-gnueabi-g++
 SP16_OPT := -O3 -march=armv7-a -mtune=cortex-a9 -mfpu=neon -mfloat-abi=softfp -ffp-contract=fast -fno-math-errno -fno-trapping-math
-SP16_CXXFLAGS := -std=c++17 $(SP16_OPT) $(WARN) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc
+SP16_CXXFLAGS := -std=c++17 -DANVIL_SP16 $(SP16_OPT) $(WARN) -fno-exceptions -fno-rtti -fvisibility=hidden -fPIC -Ithird_party/clap/include -Ithird_party/sp16plugins -Isrc
 
 sp16: $(OUT)/Anvil-sp16.clap
 
@@ -112,7 +112,7 @@ $(OUT)/sp16/Anvil-loadhook.clap: $(SOURCES) $(HEADERS) src/exports.map Makefile
 # Pictures go to build/sp16/.
 $(OUT)/sp16/host: tests/host.cpp tests/wav.h tests/png.h tests/retired_presets.h src/melodee_screen.h third_party/sp16plugins/sixteen/screen.h third_party/sp16plugins/sixteen/screen-v1.h Makefile
 	@mkdir -p $(OUT)/sp16
-	$(SP16_CXX) -std=c++17 -O2 $(WARN) -Wno-psabi -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -static-libstdc++ -static-libgcc -ldl -o $@
+	$(SP16_CXX) -std=c++17 -DANVIL_SP16 -O2 $(WARN) -Wno-psabi -Ithird_party/clap/include -Ithird_party/sp16plugins tests/host.cpp -static-libstdc++ -static-libgcc -ldl -o $@
 
 sp16-test: $(OUT)/Anvil-sp16.clap $(OUT)/sp16/Anvil-loadhook.clap $(OUT)/sp16/host
 	sp16-check-glibc $(OUT)/Anvil-sp16.clap

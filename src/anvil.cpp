@@ -498,10 +498,17 @@ void setAll (Plugin& p, const float* values)
 bool stateSave (const clap_plugin* plugin, const clap_ostream* stream)
 {
     auto& p = of (plugin);
-    const uint32_t header[2] = { stateVersion, paramCount };
+    uint32_t savedCount = paramCount;
+#ifdef ANVIL_SP16
+    // Keep the original 54-pair state byte for byte when the new trailing control is off.
+    static_assert (paramTable[paramCount - 1].id == ParamId::outputBoost);
+    if (p.values[paramCount - 1].load (std::memory_order_relaxed) == 0.f)
+        --savedCount;
+#endif
+    const uint32_t header[2] = { stateVersion, savedCount };
     if (! writeAll (stream, stateTag, 4) || ! writeAll (stream, header, sizeof (header)))
         return false;
-    for (uint32_t i = 0; i < paramCount; ++i)
+    for (uint32_t i = 0; i < savedCount; ++i)
     {
         const struct { uint32_t id; float value; } pair { paramTable[i].id, p.values[i].load (std::memory_order_relaxed) };
         if (! writeAll (stream, &pair, sizeof (pair)))

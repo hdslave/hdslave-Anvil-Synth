@@ -2,7 +2,9 @@
 
 Shape two oscillators and a noise source with an eight-step pitch and velocity sequence.
 
-Interface version **0.11.4**. Tap a tab. On VCO and Seq, tap a bank or turn SELECT to switch banks. The host encoders follow the active bank.
+Controls for **0.11.10**. The annotated images show 0.11.4. Tap a tab to open it. On VCO and SEQ, tap a bank or turn SELECT to switch banks. The host encoders follow the active bank.
+
+On STEPS, **STEP** points to knobs 1 and 2. **PATCH** spans knobs 3 through 6, with a line down at each end. On VCF, VCA and SEQ, tap a step in the small sequence display and drag the Pitch or Velocity card below it. For extra output level, use MIX knob 5.
 
 [![Anvil on SP-16 with labeled controls](overview.webp)](overview.webp)
 
@@ -14,8 +16,8 @@ Interface version **0.11.4**. Tap a tab. On VCO and Seq, tap a bank or turn SELE
 | Control | What it does |
 | --- | --- |
 | Clock and groove | The strip shows clock division, direction, length, swing and scale. |
-| Pitch lanes | Select a step and drag vertically in its pitch lane to tune the note. |
-| Velocity | Change the strength of each hit in the lower lane. |
+| Pitch lanes | Tap to select a step. Drag its pitch bar or value up or right to raise the pitch, down or left to lower it. |
+| Velocity | Drag the lower bar or percentage in the same directions to adjust the strength of the hit. |
 | Run | Start or stop the internal sequencer with the Run control. |
 | Page tabs | Open the oscillator, mixer, filter, amplifier or sequencer controls. |
 | Audition | Audition the selected step. Trig and Adv fire or advance the sequence. |
@@ -79,6 +81,7 @@ Interface version **0.11.4**. Tap a tab. On VCO and Seq, tap a bank or turn SELE
 | Encoder 2 · Noise Level | Set the noise contribution to the mix. |
 | Encoder 3 · VCO 2 Level | Mix oscillator 2 into the sound. |
 | Encoder 4 · Noise Color | Choose brighter white noise or darker pink noise. |
+| Encoder 5 · Output Boost | Add 0 to +12 dB before soft limiting. Start at 0 dB and watch the track meter as you turn it up. |
 
 </details>
 
