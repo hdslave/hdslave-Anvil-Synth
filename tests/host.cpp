@@ -7,6 +7,7 @@
 #include "wav.h"
 #include "png.h"
 #include "../src/melodee_screen.h"
+#include "../src/sample_screen.h"
 #include <sixteen/screen.h>
 #include <sixteen/screen-v1.h>
 #include "retired_presets.h"
@@ -53,8 +54,13 @@ std::function<void (int)> loadPoint;
 struct LoadHook { void (*point) (const clap_host*, int step); };
 const LoadHook loadHook { [] (const clap_host*, int step) { if (loadPoint) loadPoint (step); } };
 
+// A host with the MPC's printed keys to hand over (sample_screen.h), while testPageKeys plays one.
+bool mpcHost = false;
+uint32_t pageKeys = 0;
 const void* hostExtension (const clap_host*, const char* id)
 {
+    static const sample_screen_host_2_t mpc { [] (const void*, uint32_t) {}, [] (const void*, uint32_t keys) { pageKeys = keys; }, nullptr };
+    if (mpcHost && std::strcmp (id, SAMPLE_SCREEN_CLAP_HOST_2) == 0) return &mpc;
     static const clap_host_state hostState { [] (const clap_host*) { ++stateMarks; } };
     if (offerHostState && std::strcmp (id, CLAP_EXT_STATE) == 0) return &hostState;
     if (std::strcmp (id, "hdslave.test.load-point") == 0) return &loadHook;
@@ -2128,6 +2134,31 @@ void testQuantize()
 
 // Melodee's screen: the page draws, answers the wheel, Push and Minus / Plus, names K1-K3, sends what it changes to
 // the host and the engine, and plays a step. Its pictures go to OUT_FOLDER/screen-*.png for a look.
+// ERASE empties the step in hand on STEPS, and is the host's again on every other page.
+void testPageKeys()
+{
+    { Instance without; CHECK (pageKeys == 0); }
+    mpcHost = true;
+    {
+        Instance a;
+        const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, SAMPLE_SCREEN_CLAP));
+        CHECK (screen != nullptr && screen == a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+        const auto in = [&] (uint32_t kind, int value) { const melodee_screen_input_t e { kind, value, 0 }; return screen->input (a.plugin, &e); };
+        std::vector<uint32_t> pixels (MELODEE_SCREEN_WIDTH * MELODEE_SCREEN_PAGE_HEIGHT, 0);
+        melodee_screen_frame_t frame {};
+        frame.pixels = pixels.data(), frame.redraw_all = 1;
+        frame.width = frame.stride = MELODEE_SCREEN_WIDTH, frame.height = MELODEE_SCREEN_PAGE_HEIGHT;
+        a.setup ({ { "Pitch 3", 0.5 }, { "Velocity 3", 0.75 }, { "Velocity 2", 0.5 } });
+        CHECK (screen->draw (a.plugin, &frame) && pageKeys == SAMPLE_SCREEN_KEY_ERASE); // the page opens on STEPS
+        CHECK (in (SAMPLE_SCREEN_WHEEL, 2) && in (SAMPLE_SCREEN_ERASE, 0));
+        CHECK (a.value ("Pitch 3") == 0.0 && a.value ("Velocity 3") == 0.0 && a.value ("Velocity 2") == 0.5);
+        CHECK (! in (SAMPLE_SCREEN_MUTE, 0));
+        CHECK (in (SAMPLE_SCREEN_STEP, 1) && pageKeys == 0 && ! in (SAMPLE_SCREEN_ERASE, 0));
+        CHECK (in (SAMPLE_SCREEN_STEP, -1) && pageKeys == SAMPLE_SCREEN_KEY_ERASE);
+    }
+    mpcHost = false, pageKeys = 0;
+}
+
 void testScreen (const std::string& folder)
 {
     Instance a;
@@ -3940,6 +3971,7 @@ int main (int argc, char** argv)
     testPitchAndFm();
     testQuantize();
     testScreen (argv[2]);
+    testPageKeys();
     testSixteenScreen (argv[2]);
     testSixteenParameterDrags ();
     testSixteenScreenV2AndRemoteControls ();

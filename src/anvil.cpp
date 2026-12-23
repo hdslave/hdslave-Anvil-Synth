@@ -7,6 +7,7 @@
 #include "screen.h"
 #include "screen_sp16.h"
 #include "melodee_screen.h"
+#include "mpc_host.h"
 
 #include <clap/clap.h>
 
@@ -81,6 +82,7 @@ struct Plugin
     bool sp16Unsaved = false;
     // Melodee's screen (melodee_screen.h) and sp16plugins screen (org.sixteen.screen/2 and /1).
     const melodee_screen_host_t* hostScreen = nullptr;
+    PageKeys keys;
     const sixteen_host_screen_t* hostScreen16 = nullptr;
     std::atomic<bool> redraw16Asked { false };
     clap_id screenTimerId = CLAP_INVALID_ID;
@@ -627,7 +629,8 @@ bool pluginInit (const clap_plugin* plugin)
         p.hostRemote = static_cast<const clap_host_remote_controls*> (p.host->get_extension (p.host, CLAP_EXT_REMOTE_CONTROLS_COMPAT));
     p.hostTimer = static_cast<const clap_host_timer_support*> (p.host->get_extension (p.host, CLAP_EXT_TIMER_SUPPORT));
     p.hostState = static_cast<const clap_host_state*> (p.host->get_extension (p.host, CLAP_EXT_STATE));
-    p.hostScreen = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
+    p.hostScreen = static_cast<const melodee_screen_host_t*> (screenHostOf (p.host));
+    p.keys.find (p.host);
     const auto* scr16 = static_cast<const sixteen_host_screen_t*> (p.host->get_extension (p.host, SIXTEEN_EXT_SCREEN_HOST));
     if (scr16 != nullptr && scr16->struct_size >= sizeof (sixteen_host_screen_t)
         && scr16->version == SIXTEEN_SCREEN_VERSION && scr16->request_redraw != nullptr)
@@ -862,6 +865,7 @@ bool screenDraw (const void* plugin, const melodee_screen_frame_t* f)
     const hdui::Host h = hostOf (f);
     p.screen.update (h.nowMs);
     const bool drew = p.screen.paint (h, f->pixels, (int) f->stride, f->redraw_all != 0);
+    p.keys.offer (p.host, p.screen.takes());
     bool busy = p.screenTouched || f->redraw_all != 0 || f->playing != 0;
     for (int k = 0; k < 3; ++k)
         if (f->pots[k] != p.shownPots[k])
@@ -919,12 +923,15 @@ void publishEdits (Plugin& p, const hdui::Edits& edits)
 
 bool screenInput (const void* plugin, const melodee_screen_input_t* e)
 {
-    if (plugin == nullptr || e == nullptr || e->kind > MELODEE_SCREEN_STEP)
+    if (plugin == nullptr || e == nullptr || e->kind > SAMPLE_SCREEN_ERASE)
         return false;
     auto& p = of (static_cast<const clap_plugin*> (plugin));
+    if (e->kind > SAMPLE_SCREEN_STEP && ! p.keys.takes (p.screen.takes(), e->kind))
+        return false;
     p.screenTouched = true; // the page animates again from its next paint
     hdui::Edits edits;
     const bool used = p.screen.input ((hdui::Key) e->kind, e->value, e->shift != 0, edits);
+    p.keys.offer (p.host, p.screen.takes());
     publishEdits (p, edits);
     if (used && p.hostScreen != nullptr)
         p.hostScreen->redraw (p.host, edits.count != 0 ? MELODEE_SCREEN_RUN : 0);
@@ -1213,7 +1220,8 @@ const sixteen_plugin_screen_v1_t sixteenV1Extension { sixteenV1Open,  sixteenV1C
 
 const void* pluginExtension (const clap_plugin*, const char* id)
 {
-    if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0) return &screenExtension;
+    // The Sample Plugin SDK's ID for the same table, for a host that knows only that one.
+    if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0 || std::strcmp (id, SAMPLE_SCREEN_CLAP) == 0) return &screenExtension;
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN) == 0) return &sixteenV2Extension;
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &sixteenV1Extension;
     if (std::strcmp (id, CLAP_EXT_PARAMS) == 0) return &paramsExtension;

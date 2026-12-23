@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mpc_host.h"
 #include "params.h"
 #include "ui/groups.h"
 
@@ -42,6 +43,8 @@ public:
     }
 
     int pickedStep() const { return picked; }
+    // The printed keys the page has a use for now: ERASE, with a step in hand.
+    uint32_t takes() const { return group == 0 ? (uint32_t) SAMPLE_SCREEN_KEY_ERASE : 0u; }
 
     void knobs (uint32_t ids[3]) const
     {
@@ -66,6 +69,11 @@ public:
         if (group == 0)
         {
             if (key == Key::push) { out.press (auditionId + picked); return true; }
+            if (key == Key::erase) // the step silent, at no offset
+            {
+                out.set (ParamId::pitch1 + picked, 0.0f), out.set (ParamId::velocity1 + picked, 0.0f);
+                return true;
+            }
             if (key != Key::wheel) return false;
             const int next = int (std::clamp<int64_t> (int64_t (picked) + amount, 0, 7));
             if (next == picked) return false;
