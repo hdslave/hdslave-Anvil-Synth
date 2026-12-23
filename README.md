@@ -178,7 +178,7 @@ To create a stick ZIP after building, use a local [sp16plugins checkout](https:/
 The ZIP contains `Plugins/Anvil.clap` and `PluginDocs/hdslave Anvil-docs/`.
 
 ```sh
-tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/Anvil-0.11.10-SP-16.zip
+tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/Anvil-0.11.11-SP-16.zip
 ```
 
 | Bank | SP-16 panel | Playback on the earlier interface |

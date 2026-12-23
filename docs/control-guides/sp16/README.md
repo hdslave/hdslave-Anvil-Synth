@@ -2,7 +2,7 @@
 
 Shape two oscillators and a noise source with an eight-step pitch and velocity sequence.
 
-Controls for **0.11.10**. The annotated images show 0.11.4. Tap a tab to open it. On VCO and SEQ, tap a bank or turn SELECT to switch banks. The host encoders follow the active bank.
+Controls for **0.11.11**. The annotated images show 0.11.4. Tap a tab to open it. On VCO and SEQ, tap a bank or turn SELECT to switch banks. The host encoders follow the active bank.
 
 On STEPS, **STEP** points to knobs 1 and 2. **PATCH** spans knobs 3 through 6, with a line down at each end. On VCF, VCA and SEQ, tap a step in the small sequence display and drag the Pitch or Velocity card below it. For extra output level, use MIX knob 5.
 

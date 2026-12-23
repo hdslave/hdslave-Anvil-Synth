@@ -11,7 +11,7 @@
 
 #ifndef ANVIL_VERSION
 #ifdef ANVIL_SP16
-#define ANVIL_VERSION "0.11.10"
+#define ANVIL_VERSION "0.11.11"
 #else
 #define ANVIL_VERSION "0.11.11"
 #endif
