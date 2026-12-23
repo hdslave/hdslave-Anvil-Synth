@@ -3270,6 +3270,54 @@ void testTranspose()
     }
 }
 
+// SPEC 5: played again in the middle of a pattern, the sequence takes the step the song has there (song_pos_beats) and
+// goes on as a run from the song's top does, whatever it played before the stop: every Direction, a Length that does
+// not divide the bar, places inside a step and on one, and several block sizes.
+void testRestartInPattern()
+{
+    constexpr long step = 12000; // 1/8 at 120 BPM
+    std::vector<float> l, r;
+    const auto patch = [] (Instance& a, int length, const char* direction) {
+        auto p = clickPatch (a);
+        p.push_back ({ "Length", length });
+        p.push_back ({ "Direction", a.valueOf ("Direction", direction) });
+        for (int i = 1; i <= 8; ++i)
+            p.push_back ({ "Velocity " + std::to_string (i), std::pow (0.7, 8 - i) });
+        return p;
+    };
+    const auto top = [] (uint64_t at) { return playingFrom (0.0, 120.0, 48000.0, at); };
+    Instance f;
+    f.setup (patch (f, 8, "Forward"));
+    f.render (step * 16, 128, l, r, top);
+    const auto forward = stepPeaks (l, step, 16); // from the second round: the first hit starts with the filter empty
+    const std::vector<float> levels (forward.begin() + 8, forward.end());
+    CHECK (std::is_sorted (levels.begin(), levels.end()));
+    for (const char* direction : { "Forward", "Backward", "Ping-Pong", "Random" })
+        for (int length : { 8, 5 })
+        {
+            Instance whole;
+            whole.setup (patch (whole, length, direction));
+            whole.render (step * 24, 128, l, r, top);
+            const auto song = stepPeaks (l, step, 24);
+            // The place of the second Play in clocks: where it stopped, on in the pattern, a bar on, a clock itself, and back.
+            const struct { double clock; uint32_t block; } plays[] = { { 2.5, 128 }, { 5.3, 37 }, { 12.9, 128 }, { 7.0, 4096 }, { 1.25, 64 } };
+            for (const auto& play : plays)
+            {
+                Instance a;
+                a.setup (patch (a, length, direction));
+                a.render (step * 5 / 2, play.block, l, r, top); // clocks 0, 1 and 2
+                a.render (step, play.block, l, r, [] (uint64_t) { return Transport { false, 120.0, 1.25 }; });
+                a.render (step * 8, play.block, l, r, [&] (uint64_t at) { return playingFrom (play.clock * 0.5, 120.0, 48000.0, at); });
+                const long first = (long) std::ceil (play.clock); // the first clock due
+                const long wait = (long) std::llround (((double) first - play.clock) * step);
+                CHECK (std::all_of (l.begin(), l.begin() + wait, [] (float v) { return std::fabs (v) < 1e-4f; }));
+                const auto peaks = stepPeaks (std::vector<float> (l.begin() + wait, l.end()), step, 7);
+                for (int k = 0; k < 7; ++k)
+                    CHECK (whichStep (peaks[(size_t) k], levels) == whichStep (song[(size_t) (first + k)], levels));
+            }
+        }
+}
+
 // 0.6.2: what a hostile or careless host can send — a reset must leave a fresh engine, a state loaded over a ringing
 // hit settles in one block, text and states that are not finite or not this version are refused, and no tempo (nor
 // the absence of one) can hang the clock.
@@ -4187,6 +4235,7 @@ int main (int argc, char** argv)
     testDrumMap (argv[1]);
     testChokes();
     testTranspose();
+    testRestartInPattern();
     testRobustness();
     testButtonReleaseRetry();
     testInactiveButtonRelease();
