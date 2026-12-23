@@ -26,6 +26,11 @@ notices. The MPC Sample and SP-16 builds have their own `v…` [releases](https:
 Zinc Hats Alt follows Woodblock in the factory list. It keeps the Metal Hats pattern and uses a short low-pass sweep
 for a darker ring around 1.8 kHz. The thirteen earlier patches keep their keys and values.
 
+After 0.6.2, for the next version, two of the MPC build's fixes: Stop, and Run switched off, end a step's further Ratchet
+hits with the sequence (the hit sounding still rings out); and a panel edit or a learned controller, with a value the
+host sets later in the same block for that parameter, no longer leaves the host showing the older value while Anvil
+plays the host's. And after a state the host loads, it is asked to read the values again. `host_test` checks all three.
+
 Version 0.6.0 has the MPC and SP-16 builds' presets: the same thirteen, in the same order and under the same keys,
 HYPNOTIK first, and a new Anvil opens on HYPNOTIK's values as it does there. Through 0.5.7 the desktop build still had
 the ten presets of the MPC build's 0.2 to 0.7 and opened at the parameters' defaults. The keys the MPC build retired
