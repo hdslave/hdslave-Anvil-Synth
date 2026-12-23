@@ -8,4 +8,6 @@ The SP-16 uses Barlow SemiBold by the Barlow Project Authors, licensed under the
 
 The SP-16 screen extension headers (`third_party/sp16plugins/sixteen/screen.h` for `org.sixteen.screen/2` and `third_party/sp16plugins/sixteen/screen-v1.h` for `org.sixteen.screen/1`) come from the `sp16plugins` standard under the MIT License. [Licence](licenses/MIT-freesp16-sdk.txt)
 
+The transpose extension header (`third_party/sp16plugins/sixteen/transpose.h` for `org.sixteen.transpose/1`) comes from `sp16plugins` under the MIT License. [Licence](licenses/MIT-sp16plugins.txt)
+
 The preview compositor takes its soft keys from a capture of Melodee running the Anvil plug-in. The parameter displays and sequence graphics are rendered by Anvil itself.

@@ -164,6 +164,8 @@ On **VCF**, **VCA** and **SEQ**, tap a step in the small sequence display, then 
 
 For a quiet patch, raise **MIX → Output Boost** with knob 5 or drag its card. The range is 0 to +12 dB. Boost follows the Volume setting and feeds Anvil’s soft limiter. Projects and saved patches retain the setting. Older states and factory presets start at 0 dB. DriftOS applies track gain afterwards, so watch the mixer meters when raising both.
 
+**TRANSPOSE** on the HOME page moves the whole voice from 0.11.12, on a DriftOS that offers it to plug-ins (`org.sixteen.transpose/1`). It reaches the sequence, the step pads, notes played with Notes: Pitch, Trigger and Audition, from the next hit that starts. The hit sounding and the rest of its step's Ratchet hits keep their pitch. Both oscillators move, whatever Seq Pitch Mod sends the steps' pitch to, and Pitch > Cutoff follows as it does for a higher step. Steps keep their written pitch, and nothing is saved with the sound. A DriftOS without the extension adds TRANSPOSE to the notes it sends, where a key picks a step.
+
 Anvil draws the 780×285 body through `org.sixteen.screen/2` with dirty rectangles, `request_redraw` and optional `clap.timer-support`. It exposes all 15 six-knob banks through `clap.remote-controls` with `suggest_page` and retains `org.sixteen.screen/1` for v1 hosts.
 
 The ARMv7-A softfp build targets glibc 2.13. Under Cortex-A9 emulation, 0.11.10 passed `make sp16-test` and `sp16plugins-check --unit` with one warning for the legacy momentary parameters `Trigger` and `Advance`. With Output Boost at 0 dB, all ten SP-16 audio scenarios matched 0.11.9 bit for bit. Physical SP-16 testing is still pending.
@@ -266,7 +268,8 @@ its own pitch, as before 0.7.0.
 - **What 0.7.0 replaced.** To 0.6.8 a key with Run on played step (key − 36) mod 8, so a key outside 36–51 picked
   a step by that count: after hdslaveOS's octave − / + (12 keys), every pad landed four steps on (hdslaveOS issue 1).
   Step pads now follow the bank rule above. Chromatic play (Run off, Notes: Pitch) is unchanged, to the bit. Anvil
-  has no other way to transpose the sequence from the keys.
+  has no other way to transpose the sequence from the keys; on the SP-16 the track's
+  [TRANSPOSE](#freesp16) does it.
 - Two pads on one frame (hdslaveOS sends a block's MIDI on its first frame) play the louder, whole; on a tie the later.
   A pad on a step's own frame is such a pair too. A pad pressed again plays again; a note-off changes nothing: each hit
   rings out, as a step does.
@@ -537,3 +540,4 @@ newer (the MPC has 2.39).
 - The screen extension's header, `src/melodee_screen.h`, is Melodee's (`melodee.screen/1`), MIT.
 - The SP-16 screen extension headers (`third_party/sp16plugins/sixteen/screen.h` and `screen-v1.h`) are from `sp16plugins`, MIT (`licenses/MIT-freesp16-sdk.txt`).
 - CLAP headers: MIT license, `third_party/clap/LICENSE`.
+- The transpose extension header (`third_party/sp16plugins/sixteen/transpose.h`) is from `sp16plugins`, MIT (`licenses/MIT-sp16plugins.txt`).

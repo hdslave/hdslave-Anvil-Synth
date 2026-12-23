@@ -11,6 +11,7 @@
 #endif
 
 #include <clap/clap.h>
+#include <sixteen/transpose.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1227,6 +1228,12 @@ bool sixteenV1Knobs (const void* plugin, uint32_t ids[6], char tab[SIXTEEN_SCREE
 const sixteen_plugin_screen_v1_t sixteenV1Extension { sixteenV1Open,  sixteenV1Close, sixteenV1Render, sixteenV1Touch,
                                                       sixteenV1Turn,  sixteenV1Push,  sixteenV1Knobs };
 
+// org.sixteen.transpose/1 (SPEC 4.10): a key here names a step, or in Notes: Pitch a step's pitch, and the sequence
+// needs no key at all. A host that knows this leaves its track transpose out of the keys and sends it here; it is the
+// track's, so no state saves it and no load changes it.
+void setTranspose (const clap_plugin* plugin, int32_t semitones) { of (plugin).engine.setTranspose (semitones); }
+const sixteen_plugin_transpose_t transposeExtension { sizeof (sixteen_plugin_transpose_t), SIXTEEN_TRANSPOSE_VERSION, setTranspose };
+
 const void* pluginExtension (const clap_plugin*, const char* id)
 {
 #ifndef ANVIL_SP16
@@ -1234,6 +1241,7 @@ const void* pluginExtension (const clap_plugin*, const char* id)
 #endif
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN) == 0) return &sixteenV2Extension;
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &sixteenV1Extension;
+    if (std::strcmp (id, SIXTEEN_EXT_TRANSPOSE) == 0) return &transposeExtension;
     if (std::strcmp (id, CLAP_EXT_PARAMS) == 0) return &paramsExtension;
     if (std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS) == 0 || std::strcmp (id, CLAP_EXT_REMOTE_CONTROLS_COMPAT) == 0)
         return &remoteControlsExtension;

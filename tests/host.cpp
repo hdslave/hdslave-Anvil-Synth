@@ -9,6 +9,7 @@
 #include "../src/melodee_screen.h"
 #include <sixteen/screen.h>
 #include <sixteen/screen-v1.h>
+#include <sixteen/transpose.h>
 #include "retired_presets.h"
 
 #include <clap/clap.h>
@@ -3081,6 +3082,194 @@ void testChokes()
     }
 }
 
+// org.sixteen.transpose/1 (SPEC 4.10): the host's track transpose moves every hit that starts from then on, whatever
+// starts it: the sequence with no key played, a step pad, a key, Trigger, the page. A hit sounding, the Ratchet hits
+// left in its step and a hit struck before the change keep their pitch; an off or a choke still names the key sent; the
+// value outlives a sound load and a reset, and is no part of a state nor reported.
+namespace
+{
+const sixteen_plugin_transpose_t* transposeOf (Instance& a)
+{
+    return static_cast<const sixteen_plugin_transpose_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_TRANSPOSE));
+}
+// Told as a host tells it: on the audio thread, before the block that holds `when`.
+Act transposed (int semitones) { return [=] (Instance& a, Events&, uint32_t) { transposeOf (a)->set_transpose (a.plugin, semitones); }; }
+double upBy (double semitones) { return std::exp2 (semitones / 12.0); }
+} // namespace
+
+void testTranspose()
+{
+    {
+        Instance a;
+        const auto* t = transposeOf (a);
+        CHECK (t != nullptr && t->struct_size >= sizeof (sixteen_plugin_transpose_t) && t->version == SIXTEEN_TRANSPOSE_VERSION
+               && t->set_transpose != nullptr);
+        if (t == nullptr || t->set_transpose == nullptr) return;
+    }
+    // The sequence alone, quarter notes (24,000 frames a step), no key played: told in the middle of step 1, step 1 goes
+    // on as it was, to the bit; steps 2 and 3 play an octave up; told again in step 3, step 4 plays 5 semitones down.
+    {
+        Instance a, b;
+        a.setup (padPatch (a, { { "Clock Div", a.valueOf ("Clock Div", "1/4") } }));
+        b.setup (padPatch (b, { { "Clock Div", b.valueOf ("Clock Div", "1/4") } }));
+        const auto got = run (a, 96000, true, { { 94 * 128, transposed (12) }, { 470 * 128, transposed (-5) } });
+        const auto plain = run (b, 96000, true, {});
+        CHECK (sameTo (got, plain, 24000));
+        CHECK (near (hzAt (got, 1000), padHz (0)) && near (hzAt (got, 25000), padHz (1) * 2.0));
+        CHECK (near (hzAt (got, 49000, 10000), padHz (2) * 2.0) && near (hzAt (got, 61000, 10000), padHz (2) * 2.0));
+        CHECK (near (hzAt (got, 73000), padHz (3) * upBy (-5)));
+    }
+    // An octave up is the same hit, to the bit, as the one an octave up already: a step pad as its bank B pad, a key as
+    // the key 12 above it; Trigger and the page's Push as that step's pad.
+    for (double run_ : { 1.0, 0.0 })
+    {
+        Instance a, b;
+        a.setup (padPatch (a, padRoutes (a) + Values { { "Run", run_ } }));
+        b.setup (padPatch (b, padRoutes (b) + Values { { "Run", run_ } }));
+        const auto got = run (a, 24000, false, { { 0, transposed (12) }, { 1280, noteOn (36, 1.0) } });
+        CHECK (loudest (got) > 0.05f && got == run (b, 24000, false, { { 1280, noteOn (run_ > 0.5 ? 52 : 48, 1.0) } }));
+    }
+    for (bool page : { false, true })
+    {
+        Instance a, b;
+        a.setup (padPatch (a, padRoutes (a)));
+        b.setup (padPatch (b, padRoutes (b)));
+        transposeOf (a)->set_transpose (a.plugin, 12);
+        if (page)
+        {
+            const auto* screen = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
+            CHECK (screen != nullptr && screen->selector_push (a.plugin));
+        }
+        const auto got = run (a, 24000, false, page ? Timeline {} : Timeline { { 0, value ("Trigger", 1.0) } });
+        CHECK (loudest (got) > 0.05f && got == run (b, 24000, false, { { 0, noteOn (52, 1.0) } }));
+    }
+    // Both VCOs move by it, whichever Seq Pitch Mod sends the steps' own pitch to (Off sends it to neither), after
+    // Quantize; and Pitch > Cutoff follows, as for a step that much higher.
+    for (const char* mod : { "VCO 1&2", "Off", "VCO 2" })
+        for (bool second : { false, true })
+        {
+            const auto heard = [&] (int by) {
+                Instance a;
+                a.setup (padPatch (a, { { "Seq Pitch Mod", a.valueOf ("Seq Pitch Mod", mod) }, { "Quantize", a.valueOf ("Quantize", "Octaves") },
+                                        { "VCO 1 Level", second ? 0.0 : 1.0 }, { "VCO 2 Level", second ? 1.0 : 0.0 } }));
+                return hzAt (run (a, 24000, false, { { 0, transposed (by) }, { 128, noteOn (37, 1.0) } }), 2000);
+            };
+            const double at0 = heard (0) < 200.0 ? 144.0 : 288.0; // step 2's half octave is a whole one, where it goes
+            for (int by : { 1, 7, -12 })
+                CHECK (near (heard (by), at0 * upBy (by)));
+        }
+    {
+        const Values dark { { "Cutoff", 0.35 }, { "Pitch > Cutoff", 1.0 } };
+        Instance a, b;
+        a.setup (padPatch (a, dark));
+        b.setup (padPatch (b, dark + Values { { "VCO 1 Freq", 0.6 }, { "Cutoff", 0.45 } }));
+        const auto got = run (a, 24000, false, { { 0, transposed (12) }, { 1280, noteOn (36, 1.0) } });
+        const auto want = run (b, 24000, false, { { 1280, noteOn (36, 1.0) } });
+        CHECK (loudest (got) > 0.01f && std::fabs (loudest (got) - loudest (want)) < 0.01f * loudest (want));
+        CHECK (near (hzAt (got, 2000), hzAt (want, 2000)));
+    }
+    // Ratchet: a step's hits are one step. Told between them, the step's own go on as they were, to the bit; the next
+    // step's all move.
+    {
+        const auto patch = [] (Instance& a) {
+            return padPatch (a, { { "Clock Div", a.valueOf ("Clock Div", "1/4") }, { "Ratchet", 4.0 }, { "VCA Decay", 0.6 } });
+        };
+        Instance a, b;
+        a.setup (patch (a));
+        b.setup (patch (b));
+        const auto got = run (a, 48000, true, { { 10 * 128, transposed (12) } });
+        const auto plain = run (b, 48000, true, {});
+        CHECK (sameTo (got, plain, 24000) && got != plain);
+        CHECK (near (hzAt (got, 25000, 22000), padHz (1) * 2.0));
+    }
+    // Advance while a hit rings moves its pitch to the next step's, with the transpose of the moment.
+    {
+        Instance a;
+        a.setup (padPatch (a));
+        const auto l = run (a, 72000, false, { { 0, noteOn (36, 1.0) }, { 24064, transposed (12) }, { 48000, value ("Advance", 1.0) } });
+        CHECK (near (hzAt (l, 2000), padHz (0)) && near (hzAt (l, 25000), padHz (0)) && near (hzAt (l, 50000), padHz (1) * 2.0));
+    }
+    // A hit struck inside a choke's fade waits for its end with the transpose it was struck with.
+    {
+        Instance a, b;
+        a.setup (padPatch (a));
+        b.setup (padPatch (b));
+        const Timeline struck { { 1280, noteOn (38, 1.0) }, { 12800, chokeKey (38) }, { 12804, noteOn (36, 1.0) } };
+        auto told = struck;
+        told.push_back ({ 12816, transposed (12) });
+        const auto got = run (a, 24000, false, told, 16);
+        CHECK (peakIn (got, 13000, 24000) > 0.05f && got == run (b, 24000, false, struck, 16));
+    }
+    // A choke names the key sent, not the pitch heard; an off changes nothing.
+    {
+        const auto heard = [] (int key) {
+            Instance a;
+            a.setup (padPatch (a, { { "Run", 0.0 } }));
+            const auto l = run (a, 24000, false, { { 0, transposed (7) }, { 1280, noteOn (48, 1.0) }, { 2560, noteOff (48) }, { 12800, chokeKey (key) } });
+            CHECK (peakIn (l, 6400, 12800) > 0.05f);
+            return peakIn (l, 13400, 24000);
+        };
+        CHECK (heard (48) < 1e-4f && heard (55) > 0.05f);
+    }
+    // A sound loaded and a reset keep it (the host's track did not change); a deactivation too, until the host says
+    // again. It is no part of a state, no edit and no report.
+    {
+        offerHostState = true;
+        Instance a, b;
+        a.setup (padPatch (a));
+        const auto before = saveState (a);
+        const int marks = stateMarks, rescansBefore = rescans;
+        OutEvents out;
+        std::vector<float> l, r;
+        a.render (256, 128, l, r, [] (uint64_t) { return Transport { false, 120.0, 0.0 }; },
+                  [&] (uint64_t at, uint32_t, Events& e) { if (at == 128) transposed (12) (a, e, 0); }, &out);
+        CHECK (saveState (a) == before && out.stream.empty() && out.values.empty());
+        CHECK (rescans == rescansBefore && stateMarks == marks);
+        CHECK (loadState (a, before));
+        CHECK (near (hzAt (run (a, 24000, false, { { 0, noteOn (36, 1.0) } }), 2000), 288.0));
+        a.plugin->reset (a.plugin);
+        CHECK (near (hzAt (run (a, 24000, false, { { 0, noteOn (36, 1.0) } }), 2000), 288.0));
+        a.plugin->stop_processing (a.plugin);
+        a.plugin->deactivate (a.plugin);
+        transposeOf (a)->set_transpose (a.plugin, -12); // inactive, on the main thread
+        CHECK (a.plugin->activate (a.plugin, a.rate, 1, 4096) && a.plugin->start_processing (a.plugin));
+        CHECK (near (hzAt (run (a, 24000, false, { { 0, noteOn (36, 1.0) } }), 2000), 72.0));
+        CHECK (loadState (b, saveState (a)));
+        CHECK (near (hzAt (run (b, 24000, false, { { 0, noteOn (36, 1.0) } }), 2000), 144.0)); // another track's Anvil: its own
+        offerHostState = false;
+    }
+    // Back at 0 it is as if it had never been told, to the bit, playing and stopped, in any block size.
+    std::vector<float> plain, moved;
+    for (uint32_t block : { 128u, 37u, 1u, 4096u })
+    {
+        const Timeline played { { 9000, noteOn (39, 0.9) }, { 30001, noteOn (44, 1.0) }, { 60000, value ("Run", 0.0) }, { 61000, noteOn (55, 1.0) } };
+        auto zero = played, told = played;
+        zero.insert (zero.begin(), { { 0, transposed (9) }, { 0, transposed (0) }, { 40960, transposed (0) } });
+        told.insert (told.begin(), { { 0, transposed (3) }, { 40960, transposed (-4) } });
+        const auto heard = [&] (const Timeline& t) {
+            Instance a;
+            a.setup (padPatch (a, padRoutes (a) + Values { { "Chance", 0.7 }, { "Ratchet", 3.0 }, { "VCA Decay", 0.4 } }));
+            return run (a, 81920, true, t, block);
+        };
+        if (block == 128)
+        {
+            plain = heard (played), moved = heard (told);
+            CHECK (loudest (plain) > 0.05f && moved != plain);
+        }
+        CHECK (heard (zero) == plain && heard (told) == moved);
+    }
+    // Whatever the host sends, the sound stays finite and within its ceiling, and 0 brings the pitch back.
+    for (int wild : { std::numeric_limits<int32_t>::min(), -128, 127, std::numeric_limits<int32_t>::max() })
+    {
+        Instance a;
+        a.setup (padPatch (a, padRoutes (a) + Values { { "Chance", 1.0 }, { "VCO 1 EG Amt", 1.0 }, { "VCO 2 EG Amt", 1.0 }, { "Hard Sync", 1.0 } }));
+        const auto l = run (a, 48000, true, { { 0, transposed (wild) }, { 5000, noteOn (99, 1.0) }, { 20000, noteOn (4, 1.0) } });
+        CHECK (std::all_of (l.begin(), l.end(), [] (float v) { return std::isfinite (v) && std::fabs (v) <= 1.0f; }));
+        a.setup (padPatch (a, { { "Pitch > Cutoff", 0.0 }, { "Vel > Cutoff", 0.0 }, { "VCF EG > VCO 2", 0.0 }, { "Hard Sync", 0.0 }, { "Quantize", 0.0 } }));
+        CHECK (near (hzAt (run (a, 24000, false, { { 0, transposed (0) }, { 128, noteOn (36, 1.0) } }), 2000), 144.0));
+    }
+}
+
 // 0.6.2: what a hostile or careless host can send — a reset must leave a fresh engine, a state loaded over a ringing
 // hit settles in one block, text and states that are not finite or not this version are refused, and no tempo (nor
 // the absence of one) can hang the clock.
@@ -3997,6 +4186,7 @@ int main (int argc, char** argv)
     testPads();
     testDrumMap (argv[1]);
     testChokes();
+    testTranspose();
     testRobustness();
     testButtonReleaseRetry();
     testInactiveButtonRelease();

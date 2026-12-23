@@ -371,6 +371,7 @@ public:
         // held, and the last block's size is forgotten.
         firedAt = ~(uint64_t) 0, firedLevel = 0.0f;
         heldPitch = 0.0f, heldOctaves = 0, heldKey = false, heldQuantize = knob[ParamId::quantize];
+        heldTranspose = 0; // `transpose` itself stays: it is the host's track's, which a reset does not move
         stepLevel = 0.0f, velocityLonger = 1.0f;
         lastBlock = 0;
         // A Run "press" made before this (the defaults switching Run on as the plug-in is made, a flush while
@@ -409,6 +410,11 @@ public:
             runPressed = true; // Run plays the step it is on at once, then goes on from it
     }
 
+    // The host's track transpose in semitones (org.sixteen.transpose): every hit that starts from now on plays that much
+    // higher or lower, whatever started it (the sequence, a pad, a key, Trigger, the page). A hit sounding keeps its
+    // pitch, and so do the Ratchet hits still to come in its step.
+    void setTranspose (int semitones) { transpose = std::clamp (semitones, -127, 127); }
+
     // Trigger plays the step the sequence is on without moving it; Advance moves it on a step without playing it.
     void press (uint32_t id)
     {
@@ -417,10 +423,11 @@ public:
             stepIndex = following (stepIndex);
             heldPitch = knob[ParamId::pitch1 + stepIndex]; // the pitch CV follows the step, sounding or not
             heldOctaves = 0, heldKey = false, heldQuantize = knob[ParamId::quantize];
+            heldTranspose = transpose;
             dirty = true;
         }
         else
-            fire();
+            fire (transpose);
     }
 
     // A MIDI note (a pad). Run on (the sequencer's own switch, whether or not the host plays), or Notes: Steps: a step
@@ -433,7 +440,7 @@ public:
         {
             const PadKey pad = padOf (key);
             const int s = pad.slot & 7;
-            strike (knob[ParamId::pitch1 + s], false, knob[ParamId::velocity1 + s] * velocity, { key, channel, noteId }, pad.bank);
+            strike (knob[ParamId::pitch1 + s], false, knob[ParamId::velocity1 + s] * velocity, { key, channel, noteId }, pad.bank, transpose);
         }
         else
             playKey (key, velocity, channel, noteId);
@@ -443,7 +450,7 @@ public:
     // the note's (-1: the page's Push, no note), for a choke.
     void playStep (int s, float velocity, int key = -1)
     {
-        fireStep (s & 7, knob[ParamId::velocity1 + (s & 7)] * velocity, key);
+        fireStep (s & 7, knob[ParamId::velocity1 + (s & 7)] * velocity, transpose, key);
     }
 
     // Notes: Pitch with Run off: the voice plays at once as a step whose Pitch is the key's distance from keyAtKnobs
@@ -453,7 +460,7 @@ public:
     // octaves: keys 0 to 96; higher keys play as 96), so no route sees more than a step could give it.
     void playKey (int key, float velocity, int channel = 0, int32_t noteId = -1)
     {
-        strike (clampf ((float) (key - keyAtKnobs) / (seqPitchOctaves * 12.0f), -1.0f, 1.0f), true, velocity, { key, channel, noteId });
+        strike (clampf ((float) (key - keyAtKnobs) / (seqPitchOctaves * 12.0f), -1.0f, 1.0f), true, velocity, { key, channel, noteId }, 0, transpose);
     }
 
     // A choke matches the sounding hit or a hit queued during the fade. All wildcards also stop internal hits.
@@ -523,7 +530,7 @@ public:
                 // Ratchet: the step's further hits, spread evenly over it.
                 if (now >= ratchetNext)
                 {
-                    fire();
+                    fire (ratchetTranspose);
                     if (--ratchetsLeft > 0)
                         ratchetNext = ratchetFrom + (uint64_t) std::llround (ratchetGap * (double) (ratchetCount - ratchetsLeft));
                     continue;
@@ -553,7 +560,7 @@ public:
                 // Run switched on between clocks: the step it holds plays at once, and the clock goes on from it.
                 runPressed = false;
                 if (playing)
-                    fire(), aligned = true;
+                    fire (transpose), aligned = true;
             }
             sound (left, right, run);
             now += run;
@@ -639,13 +646,14 @@ private:
         // Chance: whether this clock's step sounds, the same for the same place in the song.
         if (knob[ParamId::chance] >= 1.0f || unit (k, 0x5bd1e995u) < knob[ParamId::chance])
         {
-            fire();
+            fire (transpose);
             clockedLoud = true;
             const int hits = (int) knob[ParamId::ratchet];
             if (hits > 1)
             {
                 ratchetCount = hits;
                 ratchetsLeft = hits - 1;
+                ratchetTranspose = transpose; // the step's hits are one step: they all play at the pitch it started at
                 ratchetFrom = now;
                 ratchetGap = (clockBeat (k + 1) - clockBeat (k)) / perFrame / hits;
                 ratchetNext = ratchetFrom + (uint64_t) std::llround (ratchetGap);
@@ -711,13 +719,13 @@ private:
 
     // All three envelopes, toward the step's velocity, with its pitch held from now (no glide into a step: it lands on
     // it). A louder step also decays a little longer.
-    void fire() { fireStep (stepIndex, knob[ParamId::velocity1 + stepIndex]); }
+    void fire (int semitones) { fireStep (stepIndex, knob[ParamId::velocity1 + stepIndex], semitones); }
 
-    void fireStep (int s, float v, int from = -1) { strike (knob[ParamId::pitch1 + s], false, v, { from }); }
+    void fireStep (int s, float v, int semitones, int from = -1) { strike (knob[ParamId::pitch1 + s], false, v, { from }, 0, semitones); }
 
     // A hit at `pitch` (a step's Pitch knob, -1..1 for +-5 octaves; `key`: a played key's, which Quantize leaves as it
-    // is) and level `v`. The step pad's bank moves the step by `octaves` after Quantize.
-    void strike (float pitch, bool key, float v, NoteAddress address, int octaves = 0)
+    // is) and level `v`. The step pad's bank moves the step by `octaves` after Quantize; `semitones`: the track's transpose.
+    void strike (float pitch, bool key, float v, NoteAddress address, int octaves, int semitones)
     {
         // Two steps on one frame (two pads at once, in whatever order the host sends them): the louder plays, whole (its
         // pitch, cutoff and decays as well as its level); on a tie the later.
@@ -729,18 +737,18 @@ private:
             // A hit inside a choke's fade waits for its end, 1.5 ms at most: the choke finishes what it stops, and the
             // hit plays whole from silence. Struck at once, it either stepped when the fade ended (to 0.6.5) or, softer
             // than the tail it landed on, left the choked hit ringing at full level (0.6.6). The latest hit waits.
-            waiting = { true, key, pitch, v, octaves, address };
+            waiting = { true, key, pitch, v, octaves, semitones, address };
             return;
         }
         hitAddress = address;
-        hit (pitch, key, v, octaves);
+        hit (pitch, key, v, octaves, semitones);
     }
 
     // The hit itself (strike(): whether and when).
-    void hit (float pitch, bool key, float v, int octaves)
+    void hit (float pitch, bool key, float v, int octaves, int semitones)
     {
         ++played;
-        heldPitch = pitch, heldOctaves = octaves;
+        heldPitch = pitch, heldOctaves = octaves, heldTranspose = semitones;
         heldKey = key, heldQuantize = key ? 0.0f : knob[ParamId::quantize];
         stepLevel = v;
         velocityLonger = 0.9f + 0.2f * v; // before retarget(): it sets the three decays with it
@@ -784,7 +792,7 @@ private:
         {
             hitAddress = waiting.address;
             waiting.due = false;
-            hit (waiting.pitch, waiting.key, waiting.level, waiting.octaves);
+            hit (waiting.pitch, waiting.key, waiting.level, waiting.octaves, waiting.semitones);
         }
     }
 
@@ -818,6 +826,13 @@ private:
         // The patch routings: the step's velocity and pitch move the cutoff (0 when their knobs are at 0).
         target[cut] = std::log2 (cutoffLowHz) + knob[ParamId::cutoff] * cutoffOctaves
                     + knob[ParamId::velCutoff] * stepLevel * velCutoffOctaves + knob[ParamId::pitchCutoff] * seq;
+        if (heldTranspose != 0) // the whole voice moves, whatever Seq Pitch Mod sends the step's pitch to; Pitch > Cutoff follows
+        {
+            const float up = (float) heldTranspose / 12.0f;
+            target[pitch1] += up;
+            target[pitch2] += up;
+            target[cut] += knob[ParamId::pitchCutoff] * up;
+        }
         target[vcfVco2] = knob[ParamId::vcfEgVco2] * vcfEgVco2Octaves;
         target[res] = knob[ParamId::resonance] * (knob[ParamId::vcfMode] >= 0.5f ? maxFeedbackHighPass : maxFeedback);
         target[vcfAmt] = knob[ParamId::vcfEgAmt] * vcfEgOctaves;
@@ -958,7 +973,7 @@ private:
         bool due = false; // a hit struck inside a choke's fade, to play at its end (strike())
         bool key = false;
         float pitch = 0.0f, level = 0.0f;
-        int octaves = 0;
+        int octaves = 0, semitones = 0;
         NoteAddress address;
     } waiting;
     float knob[ParamId::count] {};
@@ -970,6 +985,8 @@ private:
     bool heldKey = false; // the held pitch is a played key's (Notes: Pitch), not a step's: Quantize leaves it
     float heldQuantize = 0.0f; // the Quantize the held pitch plays by: the knob's, or Off for a played key
     int heldOctaves = 0;       // a step pad's bank: the octaves the held step moves, after Quantize (0: none)
+    int transpose = 0;         // the track's transpose, for the hits still to start (setTranspose())
+    int heldTranspose = 0;     // and the semitones of it the held hit started with
     int64_t lastStep = -1, travel = 0;
     int stepIndex = 0;
     uint32_t played = 0; // hits played (for the screen)
@@ -982,6 +999,7 @@ private:
     bool clockedLoud = false;  // and whether that step played
     double ratchetGap = 0.0;
     int ratchetsLeft = 0, ratchetCount = 0;
+    int ratchetTranspose = 0; // the transpose their step started with
     uint32_t tick = 0, lastBlock = 0, noise = 0x9e3779b9u;
     Envelope vcoEg, vcfEg, vcaEg;
     Oscillator osc1, osc2;
