@@ -55,3 +55,5 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
 ## Release packaging
 
 Every release ZIP includes the full repository `LICENSE.txt` beside the third-party notices, outside signed plug-in bundles. Preserve both when packaging the plug-in for another project.
+
+The SP-16 ZIP (`tools/package-sp16.sh`) carries `docs/control-guides/sp16/README.md` as its guide, not this repository's README. Keep the guide's version current: the script refuses another one.

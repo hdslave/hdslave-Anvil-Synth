@@ -5,27 +5,53 @@ if [ "$#" -ne 3 ]; then
     echo "Usage: $0 <sp16plugins checkout> <built SP-16 CLAP> <output ZIP>" >&2
     exit 2
 fi
-case "$3" in
-    *.zip) ;;
-    *) echo "Output must have a .zip extension" >&2; exit 2 ;;
-esac
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+guide=$repo/docs/control-guides/sp16
+version=$(awk '/^#ifdef ANVIL_SP16/ { sp16 = 1 } /^#else/ { sp16 = 0 }
+               sp16 && /^#define ANVIL_VERSION/ { gsub(/"/, "", $3); print $3 }' "$repo/src/params.h")
+test -n "$version"
+if [ "$(basename -- "$3")" != "Anvil-$version-SP-16.zip" ]; then
+    echo "Name the ZIP Anvil-$version-SP-16.zip" >&2
+    exit 2
+fi
+if ! grep -Fq "Controls for **$version**" "$guide/README.md"; then
+    echo "docs/control-guides/sp16/README.md is not the guide for $version" >&2
+    exit 1
+fi
+
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir -p "$stage/docs/licenses"
 
 cp "$2" "$stage/Anvil.clap"
-cp "$repo/README.md" "$stage/docs/"
-cp "$repo/THIRD_PARTY.md" "$stage/docs/"
+# The player's guide, without its way back into the repository.
+sed '/^\[Back to the project README\]/d' "$guide/README.md" > "$stage/docs/README.md"
+cp "$guide"/*.webp "$stage/docs/"
+# The notices for what this build holds: not the MPC page's font nor its preview, and no links to files left behind.
+sed -E -e '/^Departure Mono/d' -e '/^The preview compositor/d' \
+    -e 's/ \[Original screen study\]\(.*$//' -e 's/ \[Font\]\([^)]*\) ·//' -e 's/ · \[Glyph generator\]\([^)]*\)//' \
+    "$repo/THIRD_PARTY.md" | cat -s > "$stage/docs/THIRD_PARTY.md"
+if grep -Eq '\((assets|tools|src|docs)/' "$stage/docs/THIRD_PARTY.md"; then
+    echo "THIRD_PARTY.md links to a file the ZIP does not have" >&2
+    exit 1
+fi
 cp "$repo"/licenses/*.txt "$stage/docs/licenses/"
+rm "$stage/docs/licenses/MIT-melodee-screen.txt" "$stage/docs/licenses/OFL-departure-mono.txt"
+# DriftOS verifies the collection licence at this path when it makes a stick.
 cp "$repo/LICENSE.txt" "$stage/docs/licenses/LICENSE-hdslave-plugin.txt"
 cp "$repo/third_party/clap/LICENSE" "$stage/docs/licenses/MIT-CLAP.txt"
 
-cat > "$stage/docs/INSTALL.txt" <<'EOF'
+cat > "$stage/docs/INSTALL.txt" <<EOF
+hdslave Anvil $version for the SP-16
+
 Unzip this archive at the root of the USB stick you use to start the SP-16 app.
-The shared plug-in file is Plugins/Anvil.clap.
+The plug-in is Plugins/Anvil.clap; keep one copy of it. The guide and the
+licenses are in PluginDocs/hdslave Anvil-docs/.
+
+In DriftOS, choose Track Type > Plugin > Select Plugin > hdslave Anvil, then
+Open UI. README.md explains the controls.
 EOF
 
 sh "$1/template/package.sh" --name "hdslave Anvil" "$stage/Anvil.clap" "$stage/docs" "$3"

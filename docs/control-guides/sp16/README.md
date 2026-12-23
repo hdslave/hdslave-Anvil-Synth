@@ -2,7 +2,7 @@
 
 Shape two oscillators and a noise source with an eight-step pitch and velocity sequence.
 
-Controls for **0.11.10**. The annotated images show 0.11.4. Tap a tab to open it. On VCO and SEQ, tap a bank or turn SELECT to switch banks. The host encoders follow the active bank.
+Controls for **0.11.12**. The annotated images show 0.11.4. Tap a tab to open it. On VCO and SEQ, tap a bank or turn SELECT to switch banks. The host encoders follow the active bank.
 
 On STEPS, **STEP** points to knobs 1 and 2. **PATCH** spans knobs 3 through 6, with a line down at each end. On VCF, VCA and SEQ, tap a step in the small sequence display and drag the Pitch or Velocity card below it. For extra output level, use MIX knob 5.
 
@@ -23,6 +23,17 @@ On STEPS, **STEP** points to knobs 1 and 2. **PATCH** spans knobs 3 through 6, w
 | Audition | Audition the selected step. Trig and Adv fire or advance the sequence. |
 
 </details>
+
+## Playing it on a track
+
+The sequence plays with the song while **Run** is on, from the place the song has in the pattern. Notes play over it without moving it.
+
+| Notes | What they play |
+| --- | --- |
+| Run on, or Notes: Steps | MIDI notes 36 to 43 play steps 1 to 8, and 44 to 51 the same steps again. Each 16 notes higher or lower play them an octave up or down. |
+| Run off, Notes: Pitch | Every note plays the voice at its own pitch. Note 36 plays the Freq knobs as they are. |
+
+**TRANSPOSE** on the HOME page moves the whole voice, the sequence included, from the next hit that starts. The hit sounding and the rest of its step's Ratchet hits keep their pitch. Both oscillators move, whatever Seq Pitch Mod is set to, and Pitch > Cutoff follows. The steps keep their written pitch, and a saved sound does not include it. This needs a DriftOS that offers TRANSPOSE to plug-ins. Earlier ones add it to the notes they send, and those pick other steps.
 
 ## Parameter sheets
 

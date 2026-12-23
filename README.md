@@ -176,11 +176,13 @@ The 0.11.4 source build paints the same pixels for about a quarter less work on 
 
 0.11.4 also keeps edits made on the SP-16 page when the project is saved. DriftOS and freesp16 0.4.1 save a plug-in's own state only when the plug-in has marked it dirty, and they do not count the page's own value reports as a change, so a drag or a step edit on Anvil's page could be lost on save while an encoder turn was kept. Each finished page gesture or edit now marks the state dirty once: a drag when it is released (or when the page is closed during it), any other edit at once. Moving around the page, the trigger keys and playback mark nothing.
 
+From 0.11.12 the SP-16 build leaves out what only the MPC Sample uses: its three-knob page, that page's font and the pad map. The sound and the SP-16 page are unchanged.
+
 To create a stick ZIP after building, use a local [sp16plugins checkout](https://github.com/hdslave/sp16plugins).
-The ZIP contains `Plugins/Anvil.clap` and `PluginDocs/hdslave Anvil-docs/`.
+The ZIP contains `Plugins/Anvil.clap` and `PluginDocs/hdslave Anvil-docs/`, with the [SP-16 guide](docs/control-guides/sp16/README.md) and the licenses.
 
 ```sh
-tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/Anvil-0.11.10-SP-16.zip
+tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/Anvil-0.11.12-SP-16.zip
 ```
 
 | Bank | SP-16 panel | Playback on the earlier interface |
@@ -462,7 +464,7 @@ DOCKER_CONTEXT=colima ANVIL_IMAGE=sp16-toolchain:gcc11-egl ./build.sh -j2 sp16-t
 ```
 
 That builds `build/Anvil-sp16.clap`, checks its glibc symbol versions and runs `tests/host.cpp` on it as a Cortex-A9,
-with the pictures of both pages in `build/sp16/`.
+with the pictures of its page in `build/sp16/`.
 
 `tools/bench-sp16.sh PLUGIN.clap...` (in the same image, with a QEMU 7.x `qemu-plugin.h` in `QEMU_PLUGIN_INCLUDE`)
 prints, for each clap and SP-16 scene, the scene's audio hash and the guest instructions per callback; `--cache` models
