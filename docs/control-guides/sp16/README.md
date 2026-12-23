@@ -19,7 +19,7 @@ On STEPS, **STEP** points to knobs 1 and 2. **PATCH** spans knobs 3 through 6, w
 | Pitch lanes | Tap to select a step. Drag its pitch bar or value up or right to raise the pitch, down or left to lower it. |
 | Velocity | Drag the lower bar or percentage in the same directions to adjust the strength of the hit. |
 | Run | Start or stop the internal sequencer with the Run control. |
-| Page tabs | Open the oscillator, mixer, filter, amplifier or sequencer controls. |
+| Page tabs | Open the oscillator, mixer, filter, amplifier or sequencer controls and put them on the encoders. Tap the open tab to put them back there; on VCO and SEQ that switches banks. |
 | Audition | Audition the selected step. Trig and Adv fire or advance the sequence. |
 
 </details>

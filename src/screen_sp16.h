@@ -182,6 +182,15 @@ public:
         return false;
     }
 
+    // The tab at this point, or -1.
+    static int tabAt (int x, int y)
+    {
+        if (y < tabY || y >= tabY + tabH || x < tabX || (x - tabX) % tabPitch >= tabW)
+            return -1;
+        const int slot = (x - tabX) / tabPitch;
+        return slot < TabCount ? slot : -1;
+    }
+
     bool touch (int phase, int x, int y, hdui::Edits& out)
     {
         if (phase == SIXTEEN_TOUCH_UP || phase == SIXTEEN_TOUCH_MOVE)
@@ -197,18 +206,13 @@ public:
             return false;
         drag = Drag::None;
 
-        if (y >= tabY && y < tabY + tabH && x >= tabX)
+        if (const int slot = tabAt (x, y); slot >= 0)
         {
-            const int slot = (x - tabX) / tabPitch;
-            const int within = (x - tabX) % tabPitch;
-            if (slot >= 0 && slot < TabCount && within < tabW)
-            {
-                if (tab == slot && (slot == Vco || slot == Seq))
-                    (slot == Vco ? bankVco : bankSeq) ^= 1;
-                else
-                    tab = slot;
-                return true;
-            }
+            if (tab == slot && (slot == Vco || slot == Seq))
+                (slot == Vco ? bankVco : bankSeq) ^= 1;
+            else
+                tab = slot;
+            return true;
         }
 
         if (tab == Steps && hitButton (x, y, out))
@@ -661,21 +665,22 @@ private:
         y = std::clamp (y, 0, height - 1);
         const int dx = x - dragX, up = dragY - y;
         const bool lane = drag == Drag::Step;
-        constexpr int slop = 10;
+        const auto& p = paramTable[paramIndex (dragId)];
+        const bool stepped = p.kind != Kind::continuous;
+        // A tap on a stepped card only picks its bank: a finger may drift 25 pixels before the value steps.
+        const int slop = lane ? 10 : stepped ? 25 : 0;
         if (dragAxis == Axis::Pending)
         {
-            if (std::max (std::abs (dx), std::abs (up)) < (lane ? slop + 1 : 4)) return;
+            if (std::max (std::abs (dx), std::abs (up)) < std::max (slop + 1, 4)) return;
             dragAxis = std::abs (dx) > std::abs (up) ? Axis::Horizontal : Axis::Vertical;
         }
         // Keep the dead zone centred on touch-down, including when dragging back to the start.
         const int offset = dragAxis == Axis::Horizontal ? dx : up;
-        const int travel = offset - (lane ? std::clamp (offset, -slop, slop) : 0) - dragUsed;
-        const auto& p = paramTable[paramIndex (dragId)];
+        const int travel = offset - std::clamp (offset, -slop, slop) - dragUsed;
         const float current = value (dragId);
         // Retain sub-detent travel for stepped controls. Read the current value on each move
         // so a hardware turn during this gesture is included in the next adjustment.
         constexpr int pixelsPerDetent = 12;
-        const bool stepped = p.kind != Kind::continuous;
         // Step pitch covers ten octaves, so give a semitone three pixels. Velocity spans 160.
         const float span = lane ? (p.unit == Unit::semitones ? 360.f : 160.f) : 128.f;
         const float delta = stepped ? (float) (travel / pixelsPerDetent) : travel * (p.max - p.min) / span;

@@ -3652,8 +3652,8 @@ void testSixteenParameterDrags ()
     a.setup ({{"Hard Sync", 0}});
     CHECK (touch (SIXTEEN_TOUCH_V1_DOWN, 500, 240));
     CHECK (ext->knobs (a.plugin, ids, title) && ids[4] == a.id ("Hard Sync"));
-    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 233) && read (ids[4]) == 0);
-    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 228) && read (ids[4]) == 1);
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 215) && read (ids[4]) == 0); // Finger jitter on a tap.
+    CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 203) && read (ids[4]) == 1);
     CHECK (touch (SIXTEEN_TOUCH_V1_MOVE, 500, 0) && read (ids[4]) == 1);
     CHECK (touch (SIXTEEN_TOUCH_V1_UP, 500, 12) && read (ids[4]) == 0);
 }
@@ -3790,7 +3790,11 @@ void testSixteenScreenV2AndRemoteControls ()
 
     // Paired touch-drag gestures: DOWN, MOVE, UP on VCF Cutoff emits BEGIN, VALUE, END in order.
     CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 594, 45)); // VCF (page 11)
-    CHECK (suggestedPages.back () == 11);
+    CHECK (suggestedPages.size () == 5 && suggestedPages.back () == 11);
+    // The encoders may have gone to another page since: a tap on the tab already shown asks for its page again.
+    v2->touch (a.plugin, SIXTEEN_TOUCH_UP, 594, 45);
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 594, 45));
+    CHECK (suggestedPages.size () == 6 && suggestedPages.back () == 11);
     a.setup ({ { "Cutoff", 0.5 } });
     // Drain any prior output events via flush.
     Events emptyIn;
@@ -3809,6 +3813,27 @@ void testSixteenScreenV2AndRemoteControls ()
         CHECK (dragOut.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && dragOut.stream[0].id == cutoff);
         CHECK (dragOut.stream[1].type == CLAP_EVENT_PARAM_VALUE && dragOut.stream[1].id == cutoff && dragOut.stream[1].value > 0.5);
         CHECK (dragOut.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && dragOut.stream[2].id == cutoff);
+    }
+
+    // A tap on a stepped card may drift 25 pixels: it only picks the card's bank. Further on it is a drag.
+    CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, 450, 45)); // VCO
+    {
+        const double wave = a.value ("VCO 1 Wave");
+        const int x = 232, y = 140;
+        for (int dy : { -25, -13, 25 })
+        {
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, x, y));
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, x + 4, y + dy));
+            CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_UP, x, y));
+            CHECK (a.value ("VCO 1 Wave") == wave);
+        }
+        const int up = wave < 1.0 ? -1 : 1; // towards the free side of its range
+        CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_DOWN, x, y));
+        CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_MOVE, x, y + up * 38));
+        CHECK (v2->touch (a.plugin, SIXTEEN_TOUCH_UP, x, y + up * 38));
+        CHECK (a.value ("VCO 1 Wave") == wave - up);
+        OutEvents reports;
+        a.params->flush (a.plugin, &emptyIn.in, &reports.out);
     }
 
     // The selected step's detail cards share the grid's drag behavior without switching encoder banks.
