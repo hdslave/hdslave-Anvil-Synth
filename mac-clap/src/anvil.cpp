@@ -114,16 +114,36 @@ void askToReport (Plugin& p)
         p.hostParams->request_flush (p.host);
 }
 
+// The rows the host sets in `in`, a bit each: not the buttons', whose waiting bit is a release, not a value.
+uint64_t hostRows (const clap_input_events* in)
+{
+    uint64_t rows = 0;
+    const uint32_t count = in != nullptr ? in->size (in) : 0;
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto* e = in->get (in, i);
+        if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE)
+            continue;
+        const int row = paramIndex (reinterpret_cast<const clap_event_param_value*> (e)->param_id);
+        if (row >= 0 && paramTable[row].kind != Kind::button)
+            rows |= 1ull << row;
+    }
+    return rows;
+}
+
 // The values the screen's page set, told to the host (so its own copy, its automation and its knobs follow), and a
 // button's release the host refused before (outgoing holds both, a bit a row: the current value goes, a button's 0).
 // What the host refuses waits for the next call, which is asked for. With no queue at all (a flush may come without
 // one) everything waits and nothing is asked: a host that answered with another such flush would loop.
-void tellHost (Plugin& p, const clap_output_events* out, uint32_t time)
+// `in`: the host's own events of this call. A value it sets there is newer than the page's: the engine ends on it, so
+// the page's is not told.
+void tellHost (Plugin& p, const clap_output_events* out, const clap_input_events* in, uint32_t time)
 {
     if (out == nullptr || p.outgoing.load (std::memory_order_relaxed) == 0)
         return;
     bool refused = false;
     uint64_t rows = p.outgoing.exchange (0, std::memory_order_acquire);
+    rows &= ~hostRows (in);
     for (uint32_t i = 0; rows != 0; ++i, rows >>= 1)
     {
         if ((rows & 1u) == 0)
@@ -302,7 +322,7 @@ void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const 
             }
         }
     }
-    tellHost (p, out, 0);
+    tellHost (p, out, in, 0);
 }
 
 const clap_plugin_params paramsExtension { paramsCount, paramsInfo, paramsValue, paramsToText, paramsFromText, paramsFlush };
@@ -570,7 +590,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
     }
     // The values the screen's page set are told to the host first, at the frame the engine takes them (and before any
     // event this block sends back, so they stay in time order).
-    tellHost (p, process->out_events, 0);
+    tellHost (p, process->out_events, process->in_events, 0);
 
     // Events at the block's first frame come first, the transport after them: a setting the host sends with Play is
     // in place for what Play does (the sequencer's reset at Play, its first step).

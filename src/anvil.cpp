@@ -8,6 +8,7 @@
 #include "screen_sp16.h"
 #ifndef ANVIL_SP16 // the MPC's page and pad map: not in the SP-16 build
 #include "melodee_screen.h"
+#include "mpc_host.h"
 #endif
 
 #include <clap/clap.h>
@@ -87,13 +88,14 @@ struct Plugin
 #ifndef ANVIL_SP16
     // Melodee's screen (melodee_screen.h).
     const melodee_screen_host_t* hostScreen = nullptr;
+    PageKeys keys;
 #endif
     // The sp16plugins screen (org.sixteen.screen/2 and /1).
     const sixteen_host_screen_t* hostScreen16 = nullptr;
     std::atomic<bool> redraw16Asked { false };
     clap_id screenTimerId = CLAP_INVALID_ID;
     uint32_t openGestureParam = hdui::noParam; // main thread only: open CLAP parameter gesture from ScreenSp16 drag
-    enum class ScreenEvKind : uint8_t { GestureBegin, ParamValue, GestureEnd };
+    enum class ScreenEvKind : uint8_t { GestureBegin, ParamValue, GestureEnd, Superseded }; // the last: a value the host has set since, not told
     struct ScreenEvent
     {
         ScreenEvKind kind;
@@ -194,22 +196,61 @@ void askToReport (Plugin& p)
         p.hostParams->request_flush (p.host);
 }
 
+// The rows the host sets in `in`, a bit each: not the buttons', whose waiting bit is a release, not a value.
+__attribute__ ((noinline)) uint64_t hostRows (const clap_input_events* in)
+{
+    uint64_t rows = 0;
+    const uint32_t count = in->size (in);
+    for (uint32_t i = 0; i < count; ++i)
+    {
+        const auto* e = in->get (in, i);
+        if (e->space_id != CLAP_CORE_EVENT_SPACE_ID || e->type != CLAP_EVENT_PARAM_VALUE)
+            continue;
+        const int row = paramIndex (reinterpret_cast<const clap_event_param_value*> (e)->param_id);
+        if (row >= 0 && paramTable[row].kind != Kind::button)
+            rows |= 1ull << row;
+    }
+    return rows;
+}
+
 // The values the screen's page set, told to the host (so its own copy, its automation and its knobs follow), and a
 // button's release the host refused before (outgoing holds both, a bit a row: the current value goes, a button's 0).
 // What the host refuses waits for the next call, which is asked for. With no queue at all (a flush may come without
 // one) everything waits and nothing is asked: a host that answered with another such flush would loop.
-void tellHost (Plugin& p, const clap_output_events* out, uint32_t time)
+// `in`: the host's own events of this call. A value it sets there is newer than one a page set before the call: the
+// engine ends on the host's, so the page's is not told (an SP-16 page's gesture still is). Told, the host's copy (its
+// knob, its readout) stayed on the page's older value.
+void tellHost (Plugin& p, const clap_output_events* out, const clap_input_events* in, uint32_t time)
 {
-    if (out == nullptr)
-        return;
-    bool refused = false;
-    // ScreenSp16 SPSC queue: paired gestures and values in exact order (SPEC 6.7).
+    // Taken before the host's rows are left out of it: a page edit made from here on is the next call's.
+    uint64_t waiting = p.outgoing.load (std::memory_order_relaxed) != 0 ? p.outgoing.exchange (0, std::memory_order_acquire) : 0;
     uint32_t r = p.screenQueueRead.load (std::memory_order_relaxed);
     const uint32_t w = p.screenQueueWrite.load (std::memory_order_acquire);
+    if (r == w && waiting == 0)
+        return;
+    if (in != nullptr)
+    {
+        const uint64_t theirs = hostRows (in);
+        waiting &= ~theirs;
+        for (uint32_t i = r; theirs != 0 && i != w; ++i)
+        {
+            auto& ev = p.screenQueue[i % Plugin::kScreenQueueSize]; // this side's until screenQueueRead passes it
+            const int row = ev.kind == Plugin::ScreenEvKind::ParamValue ? paramIndex (ev.id) : -1;
+            if (row >= 0 && ((theirs >> row) & 1u) != 0)
+                ev.kind = Plugin::ScreenEvKind::Superseded;
+        }
+    }
+    if (out == nullptr)
+    {
+        p.outgoing.fetch_or (waiting, std::memory_order_relaxed);
+        return;
+    }
+    bool refused = false;
+    // ScreenSp16 SPSC queue: paired gestures and values in exact order (SPEC 6.7).
     for (; r != w; ++r)
     {
         const auto& ev = p.screenQueue[r % Plugin::kScreenQueueSize];
-        bool ok = false;
+        bool ok = true;
         if (ev.kind == Plugin::ScreenEvKind::ParamValue)
         {
             clap_event_param_value e {};
@@ -219,7 +260,7 @@ void tellHost (Plugin& p, const clap_output_events* out, uint32_t time)
             e.value = ev.value;
             ok = out->try_push (out, &e.header);
         }
-        else
+        else if (ev.kind != Plugin::ScreenEvKind::Superseded)
         {
             clap_event_param_gesture g {};
             g.header = { sizeof (g), time, CLAP_CORE_EVENT_SPACE_ID,
@@ -237,23 +278,19 @@ void tellHost (Plugin& p, const clap_output_events* out, uint32_t time)
     }
     p.screenQueueRead.store (r, std::memory_order_release);
 
-    if (p.outgoing.load (std::memory_order_relaxed) != 0)
+    for (uint32_t i = 0; waiting != 0; ++i, waiting >>= 1)
     {
-        uint64_t rows = p.outgoing.exchange (0, std::memory_order_acquire);
-        for (uint32_t i = 0; rows != 0; ++i, rows >>= 1)
+        if ((waiting & 1u) == 0)
+            continue;
+        clap_event_param_value e {};
+        e.header = { sizeof (e), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
+        e.param_id = paramTable[i].id;
+        e.note_id = e.port_index = e.channel = e.key = -1;
+        e.value = paramTable[i].kind == Kind::button ? 0.0 : p.values[i].load (std::memory_order_relaxed);
+        if (! out->try_push (out, &e.header))
         {
-            if ((rows & 1u) == 0)
-                continue;
-            clap_event_param_value e {};
-            e.header = { sizeof (e), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
-            e.param_id = paramTable[i].id;
-            e.note_id = e.port_index = e.channel = e.key = -1;
-            e.value = paramTable[i].kind == Kind::button ? 0.0 : p.values[i].load (std::memory_order_relaxed);
-            if (! out->try_push (out, &e.header))
-            {
-                p.outgoing.fetch_or (1ull << i, std::memory_order_relaxed); // again next time
-                refused = true;
-            }
+            p.outgoing.fetch_or (1ull << i, std::memory_order_relaxed); // again next time
+            refused = true;
         }
     }
     if (refused)
@@ -429,7 +466,7 @@ void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const 
             }
         }
     }
-    tellHost (p, out, 0);
+    tellHost (p, out, in, 0);
 }
 
 const clap_plugin_params paramsExtension { paramsCount, paramsInfo, paramsValue, paramsToText, paramsFromText, paramsFlush };
@@ -645,7 +682,8 @@ bool pluginInit (const clap_plugin* plugin)
     p.hostTimer = static_cast<const clap_host_timer_support*> (p.host->get_extension (p.host, CLAP_EXT_TIMER_SUPPORT));
     p.hostState = static_cast<const clap_host_state*> (p.host->get_extension (p.host, CLAP_EXT_STATE));
 #ifndef ANVIL_SP16
-    p.hostScreen = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
+    p.hostScreen = static_cast<const melodee_screen_host_t*> (screenHostOf (p.host));
+    p.keys.find (p.host);
 #endif
     const auto* scr16 = static_cast<const sixteen_host_screen_t*> (p.host->get_extension (p.host, SIXTEEN_EXT_SCREEN_HOST));
     if (scr16 != nullptr && scr16->struct_size >= sizeof (sixteen_host_screen_t)
@@ -759,7 +797,7 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
     }
     // The values the screen's page set are told to the host first, at the frame the engine takes them (and before any
     // event this block sends back, so they stay in time order).
-    tellHost (p, process->out_events, 0);
+    tellHost (p, process->out_events, process->in_events, 0);
 
     // Events at the block's first frame come first, the transport after them: a setting the host sends with Play is
     // in place for what Play does (the sequencer's reset at Play, its first step).
@@ -878,6 +916,7 @@ bool screenDraw (const void* plugin, const melodee_screen_frame_t* f)
     const hdui::Host h = hostOf (f);
     p.screen.update (h.nowMs);
     const bool drew = p.screen.paint (h, f->pixels, (int) f->stride, f->redraw_all != 0);
+    p.keys.offer (p.host, p.screen.takes());
     bool busy = p.screenTouched || f->redraw_all != 0 || f->playing != 0;
     for (int k = 0; k < 3; ++k)
         if (f->pots[k] != p.shownPots[k])
@@ -935,12 +974,15 @@ void publishEdits (Plugin& p, const hdui::Edits& edits)
 
 bool screenInput (const void* plugin, const melodee_screen_input_t* e)
 {
-    if (plugin == nullptr || e == nullptr || e->kind > MELODEE_SCREEN_STEP)
+    if (plugin == nullptr || e == nullptr || e->kind > SAMPLE_SCREEN_ERASE)
         return false;
     auto& p = of (static_cast<const clap_plugin*> (plugin));
+    if (e->kind > SAMPLE_SCREEN_STEP && ! p.keys.takes (p.screen.takes(), e->kind))
+        return false;
     p.screenTouched = true; // the page animates again from its next paint
     hdui::Edits edits;
     const bool used = p.screen.input ((hdui::Key) e->kind, e->value, e->shift != 0, edits);
+    p.keys.offer (p.host, p.screen.takes());
     publishEdits (p, edits);
     if (used && p.hostScreen != nullptr)
         p.hostScreen->redraw (p.host, edits.count != 0 ? MELODEE_SCREEN_RUN : 0);
@@ -1238,7 +1280,8 @@ const sixteen_plugin_transpose_t transposeExtension { sizeof (sixteen_plugin_tra
 const void* pluginExtension (const clap_plugin*, const char* id)
 {
 #ifndef ANVIL_SP16
-    if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0) return &screenExtension;
+    // The Sample Plugin SDK's ID for the same table, for a host that knows only that one.
+    if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0 || std::strcmp (id, SAMPLE_SCREEN_CLAP) == 0) return &screenExtension;
 #endif
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN) == 0) return &sixteenV2Extension;
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &sixteenV1Extension;

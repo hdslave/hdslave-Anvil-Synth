@@ -353,6 +353,8 @@ In hdslaveOS (hdslave's Melodee fork), Anvil draws its own page in place of the 
   velocity, each pitch read as Quantize plays it, the step playing lit, steps past Length dimmed. The wheel picks a
   step (framed), Push plays it as its pad does while Run is on (with Run off too), K1 and K2 turn its Pitch and
   Velocity, K3 the Cutoff.
+  Since 0.11.11 the MPC's **ERASE** key clears the picked step: Pitch 0 and Velocity 0, a rest. Anvil takes the key on
+  this page alone, on a host that offers it (hdslaveOS, Melodee 1.1), and nowhere else. Not yet run on the MPC.
 - **VCO, MIX, VCF, VCA, PATCH, SEQ**: the panel's knobs by section, the steps beside them.
 
 A host that asks for `org.sixteen.screen/2` (or `org.sixteen.screen/1` on older hosts) gets a different page, 780×285,
@@ -372,7 +374,8 @@ page.
 - A step starts on every multiple of Clock Div counted from the song's top, while the host plays (swung: every second
   one later by Swing). Play from the top starts on step 1, on its first frame; each later step lands on its frame. A
   Play or a jump places the sequence by the song's place: the clock's number from the top, counted round Length.
-- Stop stops the sequence (sounds ring out). Play again starts from where the song is.
+- Stop stops the sequence (sounds ring out), and so does switching Run off; since 0.11.11 a step's Ratchet hits still to
+  come stop with it. Play again starts from where the song is.
 - A jump, or a loop going round, lines the sequence up with the song's place again. A Play or jump landing just past a
   step's start (within a block) plays that step at once.
 - A loop that wraps inside a block is told only at the next block (Melodee tells the song's place at its own blocks,
@@ -422,8 +425,8 @@ Instructions a 128-frame block takes, from `tools/bench.sh` (callgrind):
 
 | Case | Instructions | Share of one A55 core at 1 instruction a cycle |
 |---|---|---|
-| Everything busy (FM, its envelope, sync, pink noise on the cutoff, resonance, the VCA never closing) | about 97,400 | 2.0 % |
-| A short percussive pattern | about 90,700 | 1.9 % |
+| Everything busy (FM, its envelope, sync, pink noise on the cutoff, resonance, the VCA never closing) | about 92,900 | 1.9 % |
+| A short percussive pattern | about 86,400 | 1.8 % |
 | Stopped | about 600 | 0.01 % |
 
 While the VCA is closed between hits the oscillators and filter are skipped. The voice's two samples a frame, and the
@@ -535,11 +538,14 @@ Copy `build/Anvil.clap` to `Melodee/Plugins/hdslave/hdslave Anvil.clap` on the c
 folder), then pick it on an empty track: Stage, Plugin, hdslave, hdslave Anvil. It needs only libc and libm, glibc 2.35 or
 newer (the MPC has 2.39).
 
+Copy `assets/picker.png` beside it as `hdslave Anvil.png`: hdslaveOS 1.1 shows it in the Plug-ins picker. Other hosts
+ignore it.
+
 ## Credits
 
 - The screen's type: Departure Mono, copyright 2022–2024 Helena Zhang, SIL Open Font License 1.1
   (`licenses/OFL-departure-mono.txt`); its glyphs are rasterized into `src/ui/font.h`.
-- The screen extension's header, `src/melodee_screen.h`, is Melodee's (`melodee.screen/1`), MIT.
+- The screen extension's headers, `src/melodee_screen.h` and `src/sample_screen.h`, are Melodee's (`melodee.screen/1`, Sample Plugin SDK), MIT.
 - The SP-16 screen extension headers (`third_party/sp16plugins/sixteen/screen.h` and `screen-v1.h`) are from `sp16plugins`, MIT (`licenses/MIT-freesp16-sdk.txt`).
 - CLAP headers: MIT license, `third_party/clap/LICENSE`.
 - The transpose extension header (`third_party/sp16plugins/sixteen/transpose.h`) is from `sp16plugins`, MIT (`licenses/MIT-sp16plugins.txt`).

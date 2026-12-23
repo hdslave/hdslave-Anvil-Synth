@@ -7,6 +7,7 @@
 #include "wav.h"
 #include "png.h"
 #include "../src/melodee_screen.h"
+#include "../src/sample_screen.h"
 #include <sixteen/screen.h>
 #include <sixteen/screen-v1.h>
 #include <sixteen/transpose.h>
@@ -54,8 +55,13 @@ std::function<void (int)> loadPoint;
 struct LoadHook { void (*point) (const clap_host*, int step); };
 const LoadHook loadHook { [] (const clap_host*, int step) { if (loadPoint) loadPoint (step); } };
 
+// A host with the MPC's printed keys to hand over (sample_screen.h), while testPageKeys plays one.
+bool mpcHost = false;
+uint32_t pageKeys = 0;
 const void* hostExtension (const clap_host*, const char* id)
 {
+    static const sample_screen_host_2_t mpc { [] (const void*, uint32_t) {}, [] (const void*, uint32_t keys) { pageKeys = keys; }, nullptr };
+    if (mpcHost && std::strcmp (id, SAMPLE_SCREEN_CLAP_HOST_2) == 0) return &mpc;
     static const clap_host_state hostState { [] (const clap_host*) { ++stateMarks; } };
     if (offerHostState && std::strcmp (id, CLAP_EXT_STATE) == 0) return &hostState;
     if (std::strcmp (id, "hdslave.test.load-point") == 0) return &loadHook;
@@ -1774,6 +1780,21 @@ void testChanceAndRatchet()
     for (size_t i = 4; spaced && i < hits.size(); ++i) // from the second step on
         spaced = std::labs ((hits[i] - hits[3]) - (long) (i - 3) * 4000) <= 2;
     CHECK (spaced);
+    // Stop, and Run switched off, end a step's Ratchet hits with the sequence: a hit sounding rings out, none follows.
+    for (const bool byRun : { false, true })
+    {
+        Instance b;
+        auto q = clickPatch (b);
+        q.push_back ({ "Ratchet", 4 });
+        q.push_back ({ "VCA Decay", 0.0 });
+        b.setup (q);
+        constexpr uint64_t stopAt = 106 * 128; // 1,568 frames into the second step (eighths: 12,000 frames; hits 3,000 apart)
+        b.render (48000, 128, l, r, [&] (uint64_t at) { return ! byRun && at >= stopAt ? Transport { false, 120.0, 0.0 } : t (at); },
+                  [&] (uint64_t at, uint32_t, Events& e) { if (byRun && at == stopAt) e.param (0, b.id ("Run"), 0.0); });
+        const auto played = onsets (l, 1e-3f, 1e-4f, 96);
+        CHECK (played.size() == 5); // the first step's four and the second's first
+        CHECK (! played.empty() && played.back() < (long) stopAt);
+    }
 }
 
 void testPatchRoutings()
@@ -2152,6 +2173,31 @@ void testQuantize()
 #ifndef ANVIL_SP16
 // Melodee's screen: the page draws, answers the wheel, Push and Minus / Plus, names K1-K3, sends what it changes to
 // the host and the engine, and plays a step. Its pictures go to OUT_FOLDER/screen-*.png for a look.
+// ERASE empties the step in hand on STEPS, and is the host's again on every other page.
+void testPageKeys()
+{
+    { Instance without; CHECK (pageKeys == 0); }
+    mpcHost = true;
+    {
+        Instance a;
+        const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, SAMPLE_SCREEN_CLAP));
+        CHECK (screen != nullptr && screen == a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+        const auto in = [&] (uint32_t kind, int value) { const melodee_screen_input_t e { kind, value, 0 }; return screen->input (a.plugin, &e); };
+        std::vector<uint32_t> pixels (MELODEE_SCREEN_WIDTH * MELODEE_SCREEN_PAGE_HEIGHT, 0);
+        melodee_screen_frame_t frame {};
+        frame.pixels = pixels.data(), frame.redraw_all = 1;
+        frame.width = frame.stride = MELODEE_SCREEN_WIDTH, frame.height = MELODEE_SCREEN_PAGE_HEIGHT;
+        a.setup ({ { "Pitch 3", 0.5 }, { "Velocity 3", 0.75 }, { "Velocity 2", 0.5 } });
+        CHECK (screen->draw (a.plugin, &frame) && pageKeys == SAMPLE_SCREEN_KEY_ERASE); // the page opens on STEPS
+        CHECK (in (SAMPLE_SCREEN_WHEEL, 2) && in (SAMPLE_SCREEN_ERASE, 0));
+        CHECK (a.value ("Pitch 3") == 0.0 && a.value ("Velocity 3") == 0.0 && a.value ("Velocity 2") == 0.5);
+        CHECK (! in (SAMPLE_SCREEN_MUTE, 0));
+        CHECK (in (SAMPLE_SCREEN_STEP, 1) && pageKeys == 0 && ! in (SAMPLE_SCREEN_ERASE, 0));
+        CHECK (in (SAMPLE_SCREEN_STEP, -1) && pageKeys == SAMPLE_SCREEN_KEY_ERASE);
+    }
+    mpcHost = false, pageKeys = 0;
+}
+
 void testScreen (const std::string& folder)
 {
     Instance a;
@@ -4161,6 +4207,16 @@ void testScreenReportRetry()
         int processBefore = 0, flushesBefore = 0;
         auto mark = [&] { processBefore = processRequests, flushesBefore = flushes; };
         auto asked = [&] { return active ? processRequests > processBefore : flushes > flushesBefore; };
+        // The host's own value of a parameter, in a block or a flush.
+        auto hosts = [&] (clap_id id, double value) {
+            Events e;
+            e.param (0, id, value);
+            out.values.clear();
+            if (active)
+                a.render (128, 128, l, r, stoppedAt, [&] (uint64_t, uint32_t, Events& block) { block.param (0, id, value); }, &out);
+            else
+                a.params->flush (a.plugin, &e.in, &out.out);
+        };
 #ifndef ANVIL_SP16
         // Melodee's page: refused, then moved again; the host hears the latest value, once.
         const clap_id edited = pageEdit (a, 16).first;
@@ -4175,6 +4231,20 @@ void testScreenReportRetry()
         out.rejectedParam = CLAP_INVALID_ID;
         callback();
         CHECK ((out.values == std::vector<std::pair<clap_id, double>> { { edited, 0.25 } }));
+        // The page's edit and the host's own value of the same parameter in one call: the host's is the newer, so the
+        // page's is not told after it. Another parameter's value, or a button's press, leaves the page's report be.
+        CHECK (screen->input (a.plugin, &wheel));
+        hosts (edited, 0.75);
+        CHECK (a.value ("1-2 FM Amt") == 0.75 && out.count (edited, 0.375) == 0);
+        callback();
+        CHECK (out.values.empty());
+        CHECK (screen->input (a.plugin, &wheel));
+        hosts (a.id ("Cutoff"), a.value ("Cutoff"));
+        CHECK (out.count (edited, 0.875) == 1);
+        CHECK (screen->input (a.plugin, &wheel));
+        hosts (a.id ("Trigger"), 1.0);
+        CHECK (out.count (edited, a.value ("1-2 FM Amt")) == 1 && out.count (a.id ("Trigger"), 0.0) == 1);
+        out.values.clear();
 #endif
         // The SP-16 page: a drag on Cutoff is its gesture's begin, the value and the end.
         const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
@@ -4198,6 +4268,14 @@ void testScreenReportRetry()
             CHECK (out.stream[1].type == CLAP_EVENT_PARAM_VALUE && out.stream[1].id == cutoff && out.stream[1].value == a.value ("Cutoff"));
             CHECK (out.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && out.stream[2].id == cutoff);
         }
+        // And the SP-16 page's: the gesture is told, its value not.
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 60, 150));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 60, 118));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 60, 118));
+        out.stream.clear();
+        hosts (cutoff, 0.125);
+        CHECK (a.value ("Cutoff") == 0.125);
+        CHECK (out.stream.size() == 2 && out.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && out.stream[1].type == CLAP_EVENT_PARAM_GESTURE_END);
         if (! active)
         {
             CHECK (a.plugin->activate (a.plugin, a.rate, 1, 4096));
@@ -4249,6 +4327,9 @@ int main (int argc, char** argv)
     testPitchAndFm();
     testQuantize();
     testScreen (argv[2]);
+#ifndef ANVIL_SP16
+    testPageKeys();
+#endif
     testSixteenScreen (argv[2]);
     testSixteenParameterDrags ();
     testSixteenScreenV2AndRemoteControls ();
