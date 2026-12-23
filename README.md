@@ -369,7 +369,8 @@ page.
 - A step starts on every multiple of Clock Div counted from the song's top, while the host plays (swung: every second
   one later by Swing). Play from the top starts on step 1, on its first frame; each later step lands on its frame. A
   Play or a jump places the sequence by the song's place: the clock's number from the top, counted round Length.
-- Stop stops the sequence (sounds ring out). Play again starts from where the song is.
+- Stop stops the sequence (sounds ring out), and so does switching Run off; since 0.11.11 a step's Ratchet hits still to
+  come stop with it. Play again starts from where the song is.
 - A jump, or a loop going round, lines the sequence up with the song's place again. A Play or jump landing just past a
   step's start (within a block) plays that step at once.
 - A loop that wraps inside a block is told only at the next block (Melodee tells the song's place at its own blocks,

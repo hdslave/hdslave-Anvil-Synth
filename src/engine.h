@@ -407,6 +407,8 @@ public:
             heldQuantize = v;
         if (id == ParamId::run && v >= 0.5f && was < 0.5f)
             runPressed = true; // Run plays the step it is on at once, then goes on from it
+        if (id == ParamId::run && v < 0.5f && was >= 0.5f)
+            ratchetsLeft = 0; // and Run off stops it: no more Ratchet hits of the step it was on
     }
 
     // Trigger plays the step the sequence is on without moving it; Advance moves it on a step without playing it.
@@ -490,6 +492,8 @@ public:
         lastBlock = frames;
         if (! isPlaying)
         {
+            if (playing)
+                ratchetsLeft = 0; // Stop stops the sequence: the step's further Ratchet hits are its own
             playing = false;
             return;
         }

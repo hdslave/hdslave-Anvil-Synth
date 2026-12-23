@@ -1757,6 +1757,21 @@ void testChanceAndRatchet()
     for (size_t i = 4; spaced && i < hits.size(); ++i) // from the second step on
         spaced = std::labs ((hits[i] - hits[3]) - (long) (i - 3) * 4000) <= 2;
     CHECK (spaced);
+    // Stop, and Run switched off, end a step's Ratchet hits with the sequence: a hit sounding rings out, none follows.
+    for (const bool byRun : { false, true })
+    {
+        Instance b;
+        auto q = clickPatch (b);
+        q.push_back ({ "Ratchet", 4 });
+        q.push_back ({ "VCA Decay", 0.0 });
+        b.setup (q);
+        constexpr uint64_t stopAt = 106 * 128; // 1,568 frames into the second step (eighths: 12,000 frames; hits 3,000 apart)
+        b.render (48000, 128, l, r, [&] (uint64_t at) { return ! byRun && at >= stopAt ? Transport { false, 120.0, 0.0 } : t (at); },
+                  [&] (uint64_t at, uint32_t, Events& e) { if (byRun && at == stopAt) e.param (0, b.id ("Run"), 0.0); });
+        const auto played = onsets (l, 1e-3f, 1e-4f, 96);
+        CHECK (played.size() == 5); // the first step's four and the second's first
+        CHECK (! played.empty() && played.back() < (long) stopAt);
+    }
 }
 
 void testPatchRoutings()
@@ -3898,6 +3913,29 @@ void testScreenReportRetry()
         out.rejectedParam = CLAP_INVALID_ID;
         callback();
         CHECK ((out.values == std::vector<std::pair<clap_id, double>> { { edited, 0.25 } }));
+        // The page's edit and the host's own value of the same parameter in one call: the host's is the newer, so the
+        // page's is not told after it. Another parameter's value, or a button's press, leaves the page's report be.
+        auto hosts = [&] (clap_id id, double value) {
+            Events e;
+            e.param (0, id, value);
+            out.values.clear();
+            if (active)
+                a.render (128, 128, l, r, stoppedAt, [&] (uint64_t, uint32_t, Events& block) { block.param (0, id, value); }, &out);
+            else
+                a.params->flush (a.plugin, &e.in, &out.out);
+        };
+        CHECK (screen->input (a.plugin, &wheel));
+        hosts (edited, 0.75);
+        CHECK (a.value ("1-2 FM Amt") == 0.75 && out.count (edited, 0.375) == 0);
+        callback();
+        CHECK (out.values.empty());
+        CHECK (screen->input (a.plugin, &wheel));
+        hosts (a.id ("Cutoff"), a.value ("Cutoff"));
+        CHECK (out.count (edited, 0.875) == 1);
+        CHECK (screen->input (a.plugin, &wheel));
+        hosts (a.id ("Trigger"), 1.0);
+        CHECK (out.count (edited, a.value ("1-2 FM Amt")) == 1 && out.count (a.id ("Trigger"), 0.0) == 1);
+        out.values.clear();
         // The SP-16 page: a drag on Cutoff is its gesture's begin, the value and the end.
         const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
         CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 594, 45)); // VCF
@@ -3920,6 +3958,14 @@ void testScreenReportRetry()
             CHECK (out.stream[1].type == CLAP_EVENT_PARAM_VALUE && out.stream[1].id == cutoff && out.stream[1].value == a.value ("Cutoff"));
             CHECK (out.stream[2].type == CLAP_EVENT_PARAM_GESTURE_END && out.stream[2].id == cutoff);
         }
+        // And the SP-16 page's: the gesture is told, its value not.
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 60, 150));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 60, 118));
+        CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 60, 118));
+        out.stream.clear();
+        hosts (cutoff, 0.125);
+        CHECK (a.value ("Cutoff") == 0.125);
+        CHECK (out.stream.size() == 2 && out.stream[0].type == CLAP_EVENT_PARAM_GESTURE_BEGIN && out.stream[1].type == CLAP_EVENT_PARAM_GESTURE_END);
         if (! active)
         {
             CHECK (a.plugin->activate (a.plugin, a.rate, 1, 4096));
