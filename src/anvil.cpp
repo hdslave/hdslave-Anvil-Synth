@@ -6,7 +6,9 @@
 #include "presets.h"
 #include "screen.h"
 #include "screen_sp16.h"
+#ifndef ANVIL_SP16 // the MPC's page and pad map: not in the SP-16 build
 #include "melodee_screen.h"
+#endif
 
 #include <clap/clap.h>
 
@@ -31,6 +33,7 @@ const clap_plugin_descriptor descriptor {
     features,
 };
 
+#ifndef ANVIL_SP16
 // The pads as Melodee reads them from a plug-in's library (a drum map): with this, a plug-in track on Anvil plays its
 // pads as notes 36-51 (pads A01-A16) whatever the track's octave, key or scale, names them on the Keys page, and its
 // - / + move the pad bank (B 52-67, C 68-83, D 84-99): step pads an octave up a bank (padOf, params.h), keys played
@@ -51,6 +54,7 @@ const char* padsJson()
     const char* volatile json = padMapJson;
     return json;
 }
+#endif
 
 struct Plugin
 {
@@ -79,8 +83,11 @@ struct Plugin
     // reports as a change of state, so a page edit is marked once its gesture ends (sp16Unsaved: main thread only).
     const clap_host_state* hostState = nullptr;
     bool sp16Unsaved = false;
-    // Melodee's screen (melodee_screen.h) and sp16plugins screen (org.sixteen.screen/2 and /1).
+#ifndef ANVIL_SP16
+    // Melodee's screen (melodee_screen.h).
     const melodee_screen_host_t* hostScreen = nullptr;
+#endif
+    // The sp16plugins screen (org.sixteen.screen/2 and /1).
     const sixteen_host_screen_t* hostScreen16 = nullptr;
     std::atomic<bool> redraw16Asked { false };
     clap_id screenTimerId = CLAP_INVALID_ID;
@@ -96,7 +103,9 @@ struct Plugin
     ScreenEvent screenQueue[kScreenQueueSize] {};
     std::atomic<uint32_t> screenQueueWrite { 0 }, screenQueueRead { 0 };
     StepState stepState;
+#ifndef ANVIL_SP16
     Screen screen { values, stepState };
+#endif
     ScreenSp16 screen16 { values, stepState };
     std::atomic<uint64_t> outgoing { 0 }, presses { 0 };
     std::atomic<int> audition { -1 };
@@ -109,14 +118,15 @@ struct Plugin
     int shownStep = -1;
     uint32_t shownHits = 0;
     bool shownRunning = false;
+#ifndef ANVIL_SP16
     // The page animates while the song plays, and for screenRestMs after it is opened, touched or a pot moves; left
     // alone while stopped it rests (asks for no next paint), and Play, a hit, a value or any input wakes it. Main
     // thread only (paint and input), like the page itself.
     uint64_t screenBusyMs = 0;
     bool screenTouched = true;
     int16_t shownPots[3] { -2, -2, -2 };
+#endif
 };
-constexpr uint64_t screenRestMs = 4000;
 
 Plugin& of (const clap_plugin* p) { return *static_cast<Plugin*> (p->plugin_data); }
 
@@ -148,6 +158,16 @@ void clearRedraw16 (Plugin& p)
 {
     p.redraw16Asked.store (false, std::memory_order_relaxed);
     std::atomic_thread_fence (std::memory_order_seq_cst);
+}
+
+// Something either page shows moved: whichever the host has open is painted again.
+void askRedraws (Plugin& p)
+{
+#ifndef ANVIL_SP16
+    if (p.hostScreen != nullptr)
+        p.hostScreen->redraw (p.host, 0);
+#endif
+    askRedraw16 (p);
 }
 
 void pushScreenEvent (Plugin& p, Plugin::ScreenEvKind kind, uint32_t id, float value = 0.0f)
@@ -383,9 +403,7 @@ void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const 
             if (e->space_id == CLAP_CORE_EVENT_SPACE_ID && e->type == CLAP_EVENT_PARAM_VALUE)
             {
                 handle (p, e, out, 0);
-                if (p.hostScreen != nullptr)
-                    p.hostScreen->redraw (p.host, 0);
-                askRedraw16 (p);
+                askRedraws (p);
             }
             continue;
         }
@@ -406,9 +424,7 @@ void paramsFlush (const clap_plugin* plugin, const clap_input_events* in, const 
                 p.values[index].store (clampParam (paramTable[index], (float) v->value), std::memory_order_relaxed);
                 p.mainChanged.store (true, std::memory_order_release);
                 textMoved (p, v->param_id);
-                if (p.hostScreen != nullptr)
-                    p.hostScreen->redraw (p.host, 0);
-                askRedraw16 (p);
+                askRedraws (p);
             }
         }
     }
@@ -489,9 +505,7 @@ void setAll (Plugin& p, const float* values)
     p.textStale.store (true, std::memory_order_release);
     if (p.host != nullptr && p.host->request_callback != nullptr)
         p.host->request_callback (p.host);
-    if (p.hostScreen != nullptr)
-        p.hostScreen->redraw (p.host, 0);
-    askRedraw16 (p);
+    askRedraws (p);
     LOAD_POINT (p, 5);
 }
 
@@ -610,7 +624,9 @@ const clap_plugin_note_ports noteExtension { noteCount, noteGet };
 bool pluginInit (const clap_plugin* plugin)
 {
     auto& p = of (plugin);
+#ifndef ANVIL_SP16
     (void) padsJson();
+#endif
     // A new Anvil opens on HYPNOTIK (startPreset, 0.9.0); a state or preset loaded next sets every value, so a saved
     // project or an older state sounds as it did (stateLoad fills what a state lacks from the parameters' defaults).
     float start[paramCount];
@@ -627,7 +643,9 @@ bool pluginInit (const clap_plugin* plugin)
         p.hostRemote = static_cast<const clap_host_remote_controls*> (p.host->get_extension (p.host, CLAP_EXT_REMOTE_CONTROLS_COMPAT));
     p.hostTimer = static_cast<const clap_host_timer_support*> (p.host->get_extension (p.host, CLAP_EXT_TIMER_SUPPORT));
     p.hostState = static_cast<const clap_host_state*> (p.host->get_extension (p.host, CLAP_EXT_STATE));
+#ifndef ANVIL_SP16
     p.hostScreen = static_cast<const melodee_screen_host_t*> (p.host->get_extension (p.host, MELODEE_SCREEN_CLAP_HOST));
+#endif
     const auto* scr16 = static_cast<const sixteen_host_screen_t*> (p.host->get_extension (p.host, SIXTEEN_EXT_SCREEN_HOST));
     if (scr16 != nullptr && scr16->struct_size >= sizeof (sixteen_host_screen_t)
         && scr16->version == SIXTEEN_SCREEN_VERSION && scr16->request_redraw != nullptr)
@@ -819,16 +837,10 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
             p.stepState.step.store (step, std::memory_order_relaxed);
             p.stepState.running.store (running, std::memory_order_relaxed);
             p.stepState.hits.store (hits, std::memory_order_release);
-            if (p.hostScreen != nullptr)
-                p.hostScreen->redraw (p.host, 0);
-            askRedraw16 (p);
+            askRedraws (p);
         }
         else if (p.valuesMoved)
-        {
-            if (p.hostScreen != nullptr)
-                p.hostScreen->redraw (p.host, 0);
-            askRedraw16 (p);
-        }
+            askRedraws (p);
     }
     p.valuesMoved = false;
     p.framesDone.store (blockStart + (int64_t) frames, std::memory_order_release);
@@ -837,7 +849,10 @@ clap_process_status pluginProcess (const clap_plugin* plugin, const clap_process
     return CLAP_PROCESS_CONTINUE;
 }
 
+#ifndef ANVIL_SP16
 // Melodee's screen ---------------------------------------------------------------------------------------------
+
+constexpr uint64_t screenRestMs = 4000; // stopped and left alone this long, the page rests
 
 hdui::Host hostOf (const melodee_screen_frame_t* f)
 {
@@ -942,6 +957,7 @@ void screenControls (const void* plugin, uint32_t ids[3])
 }
 
 const melodee_screen_t screenExtension { screenDraw, screenInput, screenControls };
+#endif
 
 // sp16plugins screen (org.sixteen.screen/2 and /1), remote-controls (SPEC 6.2), and optional timer-support.
 
@@ -1213,7 +1229,9 @@ const sixteen_plugin_screen_v1_t sixteenV1Extension { sixteenV1Open,  sixteenV1C
 
 const void* pluginExtension (const clap_plugin*, const char* id)
 {
+#ifndef ANVIL_SP16
     if (std::strcmp (id, MELODEE_SCREEN_CLAP) == 0) return &screenExtension;
+#endif
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN) == 0) return &sixteenV2Extension;
     if (std::strcmp (id, SIXTEEN_EXT_SCREEN_V1) == 0) return &sixteenV1Extension;
     if (std::strcmp (id, CLAP_EXT_PARAMS) == 0) return &paramsExtension;

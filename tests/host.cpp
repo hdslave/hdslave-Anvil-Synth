@@ -617,6 +617,37 @@ bool loadState (Instance& a, const std::vector<uint8_t>& bytes)
     return a.state->load (a.plugin, &is);
 }
 
+#ifndef ANVIL_SP16
+// A value set on Melodee's page: the VCO group's 1-2 FM Amt, edited with the wheel (as testScreen does). Its id and
+// value.
+std::pair<clap_id, double> pageEdit (Instance& a, int wheel)
+{
+    const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+    const std::pair<uint32_t, int> inputs[] = { { MELODEE_SCREEN_STEP, 1 }, { MELODEE_SCREEN_WHEEL, 1 }, { MELODEE_SCREEN_PUSH, 0 },
+                                                { MELODEE_SCREEN_WHEEL, wheel } };
+    for (const auto& [kind, value] : inputs)
+    {
+        melodee_screen_input_t e { kind, value, 0 };
+        CHECK (screen->input (a.plugin, &e));
+    }
+    CHECK (std::fabs (a.value ("1-2 FM Amt") - wheel / 128.0) < 1e-6);
+    return { a.id ("1-2 FM Amt"), a.value ("1-2 FM Amt") };
+}
+#else
+// A value set on the SP-16 page: VCF's Cutoff, dragged. Its id and value.
+std::pair<clap_id, double> pageEdit (Instance& a, int)
+{
+    const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
+    const double before = a.value ("Cutoff");
+    CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 594, 45)); // VCF
+    CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 60, 118));
+    CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_MOVE, 60, 150));
+    CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_UP, 60, 150));
+    CHECK (a.value ("Cutoff") < before - 0.05);
+    return { a.id ("Cutoff"), a.value ("Cutoff") };
+}
+#endif
+
 // A block that runs while a state loads, between two of the main thread's steps (as the audio thread may), hears the
 // whole load, settled, or none of it: that block and every one after it are the same, to the bit, as with the load
 // just before it or just after it. Before 0.11.4 a block after the load published its values but before it asked for
@@ -653,17 +684,8 @@ void testBlockInsideLoad (const clap_plugin_factory* hooked)
             };
             if (where == -3)
                 block();
-            if (waiting) // the page's VCO group, its 1-2 FM Amt turned up with the wheel (as pageEdit does)
-            {
-                const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
-                const std::pair<uint32_t, int> inputs[] = { { MELODEE_SCREEN_STEP, 1 }, { MELODEE_SCREEN_WHEEL, 1 },
-                                                            { MELODEE_SCREEN_PUSH, 0 }, { MELODEE_SCREEN_WHEEL, 64 } };
-                for (const auto& [kind, value] : inputs)
-                {
-                    melodee_screen_input_t e { kind, value, 0 };
-                    CHECK (screen->input (a.plugin, &e));
-                }
-            }
+            if (waiting)
+                pageEdit (a, 64);
             if (where == -2)
                 block();
             loadPoint = [&] (int step) {
@@ -2126,6 +2148,7 @@ void testQuantize()
     CHECK (a.params->text_to_value (a.plugin, a.id ("Pitch 1"), "+7 st", &back) && std::fabs (back - 7.0 / 60.0) < 1e-6);
 }
 
+#ifndef ANVIL_SP16
 // Melodee's screen: the page draws, answers the wheel, Push and Minus / Plus, names K1-K3, sends what it changes to
 // the host and the engine, and plays a step. Its pictures go to OUT_FOLDER/screen-*.png for a look.
 void testScreen (const std::string& folder)
@@ -2272,6 +2295,18 @@ void testScreen (const std::string& folder)
     shot ("shift");
     frame.shift = 0;
 }
+#else
+// The MPC's page is not in the SP-16 build: it is offered under neither of its names, and the host's half of it is
+// never called.
+void testScreen (const std::string&)
+{
+    Instance a;
+    for (const char* id : { MELODEE_SCREEN_CLAP, "sample.screen/1" })
+        CHECK (a.plugin->get_extension (a.plugin, id) == nullptr);
+    a.setup ({ { "Cutoff", 0.3 } });
+    CHECK (a.loadPreset ("hypnotik") && paints == 0);
+}
+#endif
 
 // 0.6: the pads (0.7: step pads read as pad slot and bank, padOf). With Run on (the switch, the transport playing or not) a note plays the step
 // its key names (36-43 steps 1-8, 44-51 steps 1-8 again ...) as the sequencer plays that step, without moving the
@@ -2646,12 +2681,20 @@ void testPads()
         Instance a, panel;
         a.setup (padPatch (a, { { "Run", 0.0 } }));
         panel.setup (padPatch (panel, { { "Run", 0.0 } }));
+#ifndef ANVIL_SP16
         const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
+#else
+        const auto* screen = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
+#endif
         CHECK (screen != nullptr);
         if (screen != nullptr)
         {
+#ifndef ANVIL_SP16
             melodee_screen_input_t wheel { MELODEE_SCREEN_WHEEL, 2, 0 }, push { MELODEE_SCREEN_PUSH, 0, 0 };
             CHECK (screen->input (a.plugin, &wheel) && screen->input (a.plugin, &push));
+#else
+            CHECK (screen->selector_turn (a.plugin, 2) && screen->selector_push (a.plugin));
+#endif
             const auto got = run (a, 24000, false, {});
             CHECK (loudest (got) > 0.05f && got == run (panel, 24000, false, { { 0, value ("Advance", 1.0) }, { 0, value ("Advance", 1.0) }, { 0, value ("Trigger", 1.0) } }));
         }
@@ -2705,18 +2748,26 @@ bool sameTo (const std::vector<float>& a, const std::vector<float>& b, size_t n)
 }
 } // namespace
 
-// 0.7: the drum map hdslaveOS reads from the library (as its plugin/drum_map.h does: the object holding
-// "pad_layout":"drums", each level a name and a note): 16 pads, notes 36 to 51, one each, named by the step they play.
-void testDrumMap (const char* path)
+// The whole plug-in file, for what can be read in it.
+std::string fileBytes (const char* path)
 {
     std::FILE* f = std::fopen (path, "rb");
     CHECK (f != nullptr);
-    if (f == nullptr) return;
     std::string bytes;
+    if (f == nullptr) return bytes;
     char chunk[65536];
     for (size_t n; (n = std::fread (chunk, 1, sizeof (chunk), f)) > 0;)
         bytes.append (chunk, n);
     std::fclose (f);
+    return bytes;
+}
+
+#ifndef ANVIL_SP16
+// 0.7: the drum map hdslaveOS reads from the library (as its plugin/drum_map.h does: the object holding
+// "pad_layout":"drums", each level a name and a note): 16 pads, notes 36 to 51, one each, named by the step they play.
+void testDrumMap (const char* path)
+{
+    const std::string bytes = fileBytes (path);
     const size_t at = bytes.find ("{\"pad_layout\":\"drums\"");
     CHECK (at != std::string::npos && bytes.find ("\"pad_layout\"", at + 2) == std::string::npos);
     if (at == std::string::npos) return;
@@ -2745,6 +2796,16 @@ void testDrumMap (const char* path)
     CHECK (names.size() == 16 && names[0] == "Step 1" && names[7] == "Step 8" && names[8] == "Step 1" && names[15] == "Step 8");
     CHECK (json.size() > 2 && json.compare (json.size() - 3, 3, "}}}") == 0);
 }
+#else
+// Neither the MPC's pad map nor the names of its page are in the SP-16 file.
+void testDrumMap (const char* path)
+{
+    const std::string bytes = fileBytes (path);
+    CHECK (bytes.find ("com.hdslave.anvil") != std::string::npos);
+    for (const char* word : { "pad_layout", "melodee", "sample.screen" })
+        CHECK (bytes.find (word) == std::string::npos);
+}
+#endif
 
 void testChokes()
 {
@@ -3670,22 +3731,6 @@ std::vector<std::pair<std::string, double>> leveledSteps (Instance& a)
     return patch;
 }
 
-// A value set on Melodee's page: the VCO group's 1-2 FM Amt, edited with the wheel (as testScreen does). Its id and
-// value.
-std::pair<clap_id, double> pageEdit (Instance& a, int wheel)
-{
-    const auto* screen = static_cast<const melodee_screen_t*> (a.plugin->get_extension (a.plugin, MELODEE_SCREEN_CLAP));
-    const std::pair<uint32_t, int> inputs[] = { { MELODEE_SCREEN_STEP, 1 }, { MELODEE_SCREEN_WHEEL, 1 }, { MELODEE_SCREEN_PUSH, 0 },
-                                                { MELODEE_SCREEN_WHEEL, wheel } };
-    for (const auto& [kind, value] : inputs)
-    {
-        melodee_screen_input_t e { kind, value, 0 };
-        CHECK (screen->input (a.plugin, &e));
-    }
-    CHECK (std::fabs (a.value ("1-2 FM Amt") - wheel / 128.0) < 1e-6);
-    return { a.id ("1-2 FM Amt"), a.value ("1-2 FM Amt") };
-}
-
 // A button's release the host refused, or that had no queue to go to (a flush without one), is sent again at the next
 // process() or flush, once, as 0 with the same flags; the plug-in asks to be run. The retry never presses again: the
 // output is the same, to the bit, as when the release is taken at once.
@@ -3854,6 +3899,7 @@ void testScreenReportRetry()
         int processBefore = 0, flushesBefore = 0;
         auto mark = [&] { processBefore = processRequests, flushesBefore = flushes; };
         auto asked = [&] { return active ? processRequests > processBefore : flushes > flushesBefore; };
+#ifndef ANVIL_SP16
         // Melodee's page: refused, then moved again; the host hears the latest value, once.
         const clap_id edited = pageEdit (a, 16).first;
         out.rejectedParam = edited;
@@ -3867,6 +3913,7 @@ void testScreenReportRetry()
         out.rejectedParam = CLAP_INVALID_ID;
         callback();
         CHECK ((out.values == std::vector<std::pair<clap_id, double>> { { edited, 0.25 } }));
+#endif
         // The SP-16 page: a drag on Cutoff is its gesture's begin, the value and the end.
         const auto* v1 = static_cast<const sixteen_plugin_screen_v1_t*> (a.plugin->get_extension (a.plugin, SIXTEEN_EXT_SCREEN_V1));
         CHECK (v1->touch (a.plugin, SIXTEEN_TOUCH_V1_DOWN, 594, 45)); // VCF

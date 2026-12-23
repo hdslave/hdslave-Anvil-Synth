@@ -1,7 +1,9 @@
 // Native-pixel drawing and Melodee controls for the instrument page.
 #pragma once
 
+#ifndef ANVIL_SP16 // the MPC page's font: the SP-16 screen has its own
 #include "font.h"
+#endif
 #include "identity.h"
 
 #include <algorithm>
@@ -87,6 +89,7 @@ struct Raster
         box (x + wide - 1, y, 1, high, c);
     }
 
+#ifndef ANVIL_SP16
     int text (int x, int y, const char* s, Ink color, int advance = font::glyphWidth) const
     {
         for (; *s; ++s, x += advance)
@@ -104,10 +107,10 @@ struct Raster
     {
         text (end - font::glyphWidth * int (std::strlen (s)), y, s, c);
     }
-
-
+#endif
 };
 
+#ifndef ANVIL_SP16
 // Retain the last plug-in pixels independently of any host overlays. Compare only
 // invalidated regions. Scratch space is shared by all regions and bounded at compile time.
 class Picture
@@ -143,4 +146,5 @@ private:
     static constexpr int capacity = 320 * 84;
     Ink prior[width * height], scratch[capacity];
 };
+#endif
 } // namespace hdui

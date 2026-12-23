@@ -1,7 +1,9 @@
 #pragma once
 
 #include "params.h"
+#ifndef ANVIL_SP16
 #include "ui/groups.h"
+#endif
 
 #include "ui/masthead.h"
 #include "ui/torus.h"
@@ -21,6 +23,7 @@ struct StepState
     std::atomic<bool> running { false };
 };
 
+#ifndef ANVIL_SP16 // the MPC's page
 class Screen final
 {
     using Raster = hdui::Raster;
@@ -525,4 +528,5 @@ private:
         }
     }
 };
+#endif
 } // namespace anvil

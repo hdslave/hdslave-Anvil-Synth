@@ -19,7 +19,7 @@ Read `../AGENTS.md`, then `../Workflow/plugins.md` and `../Workflow/host-facts.m
 - `tools/bench.sh` counts the instructions of a 128-frame block with callgrind. A block's budget is about 4.8 M cycles on one of the MPC's Cortex-A55 cores; Anvil's busiest block takes about 82k instructions of it (README, "Cost").
 - `./build.sh sanitize` runs the tests and the fingerprint's scenarios under AddressSanitizer and UBSan.
 - Check the build's own exit code: `./build.sh | grep …` hides a failure.
-- For SP-16, use `DOCKER_CONTEXT=colima ANVIL_IMAGE=sp16-toolchain:gcc11-egl ./build.sh -j2 sp16-test`. The SP-16 build defines `ANVIL_SP16` for the plug-in and its host tests.
+- For SP-16, use `DOCKER_CONTEXT=colima ANVIL_IMAGE=sp16-toolchain:gcc11-egl ./build.sh -j2 sp16-test`. The SP-16 build defines `ANVIL_SP16` for the plug-in and its host tests. What only the MPC uses (Melodee's page, its font, the pad map) is compiled without it; the host tests refuse an SP-16 file with any of it.
 
 ## Rules
 
