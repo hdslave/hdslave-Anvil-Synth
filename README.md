@@ -1,6 +1,6 @@
 # hdslave Anvil
 
-**Downloads** · [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.10/Anvil-0.11.10-SP-16.zip) · [MPC Sample 0.11.9](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.9/hdslave-Anvil-MPC-Sample-v0.11.9.zip)
+**Downloads** · [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.10/Anvil-0.11.10-SP-16.zip) · [MPC Sample 0.11.11](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.11/hdslave-Anvil-MPC-Sample-v0.11.11.zip)
 
 **SP-16 0.11.10** adds touch-and-drag editing for step pitch and velocity, clearer STEP and PATCH guides, and up to 12 dB of Output Boost with soft limiting.
 
