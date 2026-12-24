@@ -156,7 +156,7 @@ are counts in an emulator, not times on a unit; 0.11.8 has not been run on the S
 
 ## SP-16 on DriftOS
 
-To install [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/sp16-v0.11.10) on [DriftOS](https://github.com/hdslave/DriftOS), unzip the SP-16 download at the root of the USB stick so that Anvil sits at `Plugins/Anvil.clap`. On a track, select TRACK TYPE → PLUGIN → SELECT PLUGIN → **hdslave Anvil** → OPEN UI.
+To install [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/sp16-v0.11.10) on [DriftOS](https://github.com/hdslave/DriftOS), unzip the SP-16 download on your computer and copy `Anvil.clap` from it into the `Plugins` folder at the root of the USB stick. Copy that file, not the whole `Plugins` folder: on a Mac, **Replace** would delete your other plug-ins. On a track, select TRACK TYPE → PLUGIN → SELECT PLUGIN → **hdslave Anvil** → OPEN UI.
 
 On **STEPS**, tap a step to select it without changing its sound. Drag the pitch or velocity bar or its number up or right to increase it, down or left to decrease it. The drag stays with the step and parameter you touched. Violet marks the selected step and lime marks the playing step. **STEP** points to pitch and velocity on knobs 1 and 2. **PATCH** spans knobs 3–6 for cutoff, resonance, filter decay and amp decay, with downward tips only at 3 and 6.
 
@@ -179,7 +179,7 @@ The 0.11.4 source build paints the same pixels for about a quarter less work on 
 From 0.11.12 the SP-16 build leaves out what only the MPC Sample uses: its three-knob page, that page's font and the pad map. The sound and the SP-16 page are unchanged.
 
 To create a stick ZIP after building, use a local [sp16plugins checkout](https://github.com/hdslave/sp16plugins).
-The ZIP contains `Plugins/Anvil.clap` and `PluginDocs/hdslave Anvil-docs/`, with the [SP-16 guide](docs/control-guides/sp16/README.md) and the licenses.
+The ZIP holds what is dragged into the stick's `Plugins` folder: `Anvil.clap`, and the `Anvil` folder with the [SP-16 guide](docs/control-guides/sp16/README.md) and the licenses in `docs/`.
 
 ```sh
 tools/package-sp16.sh /path/to/sp16plugins build/Anvil-sp16.clap build/Anvil-0.11.12-SP-16.zip

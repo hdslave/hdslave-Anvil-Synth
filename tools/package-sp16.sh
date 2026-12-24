@@ -46,12 +46,20 @@ cp "$repo/third_party/clap/LICENSE" "$stage/docs/licenses/MIT-CLAP.txt"
 cat > "$stage/docs/INSTALL.txt" <<EOF
 hdslave Anvil $version for the SP-16
 
-Unzip this archive at the root of the USB stick you use to start the SP-16 app.
-The plug-in is Plugins/Anvil.clap; keep one copy of it. The guide and the
-licenses are in PluginDocs/hdslave Anvil-docs/.
+1. Unzip this file on your computer.
+2. On the USB stick you start DriftOS from, open the Plugins folder. If the
+   stick has none, make it at the root of the stick.
+3. Drag these two into the Plugins folder:
+     Anvil.clap
+     Anvil   (a folder: this file, the guide and the licenses are in it)
+   If the computer asks, replace the older copies of these two.
+4. Eject the stick before you pull it out.
 
 In DriftOS, choose Track Type > Plugin > Select Plugin > hdslave Anvil, then
 Open UI. README.md explains the controls.
+
+Older releases kept the guide in PluginDocs/hdslave Anvil-docs on the
+stick. You can delete that folder.
 EOF
 
-sh "$1/template/package.sh" --name "hdslave Anvil" "$stage/Anvil.clap" "$stage/docs" "$3"
+sh "$1/template/package.sh" "$stage/Anvil.clap" "$stage/docs" "$3"
