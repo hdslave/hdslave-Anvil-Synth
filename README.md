@@ -1,6 +1,8 @@
 # hdslave Anvil
 
-**Downloads** · [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.10/Anvil-0.11.10-SP-16.zip) · [MPC Sample 0.11.11](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.11/hdslave-Anvil-MPC-Sample-v0.11.11.zip)
+**Downloads** · [MPC Sample 0.11.11](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/v0.11.11/hdslave-Anvil-MPC-Sample-v0.11.11.zip) · [SP-16 0.11.12](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/sp16-v0.11.12/Anvil-0.11.12-SP-16.zip)
+
+**Desktop 0.6.2** · Mac [CLAP](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.2/Anvil-0.6.2-macOS-universal-CLAP.zip) · Windows [CLAP](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.2/Anvil-0.6.2-Windows-x64-CLAP.zip)
 
 **SP-16 0.11.10** adds touch-and-drag editing for step pitch and velocity, clearer STEP and PATCH guides, and up to 12 dB of Output Boost with soft limiting.
 
@@ -31,7 +33,7 @@ The full list of synths and drum machines is [hdslave Synths & Drum Machines](ht
 
 [![Anvil on MPC Sample with callouts for its controls](docs/control-guides/mpc/overview.webp)](docs/control-guides/mpc/README.md)
 
-> **Desktop CLAP version (macOS & Windows):** A separate desktop CLAP build with all MPC screens on one interactive panel lives in [**`mac-clap/`**](mac-clap/) (`cd mac-clap && ./install-macos.sh`). Download Anvil Desktop 0.6.0 for [macOS (universal)](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.0/hdslave-Anvil-Desktop-0.6.0-macOS-universal-CLAP.zip) or [Windows (x64)](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.0/hdslave-Anvil-Desktop-0.6.0-Windows-x64-CLAP.zip). The SP-16 build is [below](#freesp16).
+**Desktop** · [Setup and controls](mac-clap/README.md). Choose the Mac or Windows CLAP download above.
 
 Anvil runs on the Akai MPC Sample under [Melodee](https://github.com/keremimo/melodee-sample) / [hdslaveOS](https://github.com/hdslave/hdslaveOS) (64-bit ARM Linux, Cortex-A55). Hosts list it as **hdslave Anvil** (id `com.hdslave.anvil`, version 0.11.5). It follows the front panel and the normalled signal flow of the Moog DFAM and the Behringer Edge: dual VCOs with linear FM, hard sync, white or pink noise, an overdriving mixer, and a 4-pole low-pass or high-pass ladder, without the patch bay. One modulation control is new: **VCO EG > FM 1-2 Amt**.
 
@@ -156,7 +158,7 @@ are counts in an emulator, not times on a unit; 0.11.8 has not been run on the S
 
 ## SP-16 on DriftOS
 
-To install [SP-16 0.11.10](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/sp16-v0.11.10) on [DriftOS](https://github.com/hdslave/DriftOS), unzip the SP-16 download on your computer and copy `Anvil.clap` from it into the `Plugins` folder at the root of the USB stick. Copy that file, not the whole `Plugins` folder: on a Mac, **Replace** would delete your other plug-ins. On a track, select TRACK TYPE → PLUGIN → SELECT PLUGIN → **hdslave Anvil** → OPEN UI.
+To install [SP-16 0.11.12](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/sp16-v0.11.12) on DriftOS, unzip the download and copy both `Anvil.clap` and its guide folder into `Plugins` on the USB stick.
 
 On **STEPS**, tap a step to select it without changing its sound. Drag the pitch or velocity bar or its number up or right to increase it, down or left to decrease it. The drag stays with the step and parameter you touched. Violet marks the selected step and lime marks the playing step. **STEP** points to pitch and velocity on knobs 1 and 2. **PATCH** spans knobs 3–6 for cutoff, resonance, filter decay and amp decay, with downward tips only at 3 and 6.
 

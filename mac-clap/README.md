@@ -9,13 +9,13 @@ Separate desktop CLAP build of **hdslave Anvil** for **FL Studio** (2024+) and a
 
 ## Download
 
-[Anvil Desktop 0.6.0](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/desktop-v0.6.0), one CLAP for each platform:
+[Anvil Desktop 0.6.2](https://github.com/hdslave/hdslave-Anvil-Synth/releases/tag/desktop-v0.6.2), one CLAP for each platform:
 
-- **macOS** 11 or later, Apple Silicon and Intel: [hdslave-Anvil-Desktop-0.6.0-macOS-universal-CLAP.zip](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.0/hdslave-Anvil-Desktop-0.6.0-macOS-universal-CLAP.zip). Copy `Anvil.clap` to
+- **macOS** 11 or later, Apple Silicon and Intel: [Anvil-0.6.2-macOS-universal-CLAP.zip](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.2/Anvil-0.6.2-macOS-universal-CLAP.zip). Copy `Anvil.clap` to
   `~/Library/Audio/Plug-Ins/CLAP/`, or to `/Library/Audio/Plug-Ins/CLAP/` for every account on the Mac. The bundle is
   ad-hoc signed and unnotarized: if macOS refuses to load it, clear the download's quarantine with
   `xattr -dr com.apple.quarantine ~/Library/Audio/Plug-Ins/CLAP/Anvil.clap` (or the folder you copied it to).
-- **Windows** 10 or later, x64: [hdslave-Anvil-Desktop-0.6.0-Windows-x64-CLAP.zip](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.0/hdslave-Anvil-Desktop-0.6.0-Windows-x64-CLAP.zip). Copy `Anvil.clap` to `C:\Program Files\Common Files\CLAP\`.
+- **Windows** 10 or later, x64: [Anvil-0.6.2-Windows-x64-CLAP.zip](https://github.com/hdslave/hdslave-Anvil-Synth/releases/download/desktop-v0.6.2/Anvil-0.6.2-Windows-x64-CLAP.zip). Copy `Anvil.clap` to `C:\Program Files\Common Files\CLAP\`.
   It needs no other files.
 
 Quit the DAW before copying, then rescan. Each ZIP holds its install notes, the plug-in license and the third-party
