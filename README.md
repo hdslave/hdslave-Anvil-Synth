@@ -180,7 +180,7 @@ The 0.11.4 source build paints the same pixels for about a quarter less work on 
 
 From 0.11.12 the SP-16 build leaves out what only the MPC Sample uses: its three-knob page, that page's font and the pad map. The sound and the SP-16 page are unchanged.
 
-To create a stick ZIP after building, use a local [sp16plugins checkout](https://github.com/hdslave/sp16plugins).
+To create a stick ZIP after building, use a local [sp16plugins checkout](https://github.com/PimpMySP16/sp16plugins).
 The ZIP holds what is dragged into the stick's `Plugins` folder: `Anvil.clap`, and the `Anvil` folder with the [SP-16 guide](docs/control-guides/sp16/README.md) and the licenses in `docs/`.
 
 ```sh
